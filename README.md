@@ -8,8 +8,9 @@ textures at load, more than a phone browser allows a page (add `?live=1` to try 
 
 **Watch it:** https://sene1337.github.io/cant-print-the-proof/
 
-Below the film, the same page has the **Sovereignty simulator**, which finds your freedom year, and
-**The Construct**, which shows what a quantum computer can and can't do to Bitcoin.
+The page opens with the **Sovereignty simulator**, which finds your freedom year and what has to be true for it.
+Next comes what quantum computers and AI can and can't do to Bitcoin, with **The Construct**. The film and its
+blocks follow.
 
 ## Every frame is a block
 
@@ -38,8 +39,10 @@ This is an art chain, not Bitcoin. It earns nothing. It shows the one thing a pr
 
 ## The Sovereignty simulator
 
-Below the film, a simulator finds your **freedom year**: the first year you could stop working and still pay
-your way to 2050. The answer stands in cast metal on the film's wet mirror; the sooner it comes, the higher the sun.
+At the top of the page, a simulator finds your **freedom year**: the first year you could stop working and still
+pay your way to 2050 in nine of ten of 1,000 bitcoin price paths. Beside it stand the year that works in half of
+them, the year your money would run out, and the growth bitcoin needs for the plan to work. The answer stands in
+cast metal on the film's wet mirror; the sooner it comes, the higher the sun.
 
 - **The model** is [Bitcoin24](https://github.com/bitcoin-model/bitcoin_model) v1.0 (commit 30c97a7) by
   Michael Saylor, Shirish Jajodia and Chaitanya Jain: its bear, base and bull price cases, its macro model of
@@ -51,10 +54,14 @@ your way to 2050. The answer stands in cast metal on the film's wet mirror; the 
     work, your pay covers your costs; any gap comes out of your savings, then out of what you own;
   - after 2045, your inflation and bitcoin's yearly growth ease toward 2% (the gap halves every 5 years), so
     neither compounds at its early pace for ever;
-  - capital gains tax on the bitcoin you sell, from your cost basis and your rate;
+  - two cases where bitcoin loses: Flat (today's price for good) and Broken (down 90% in two years, for good);
+  - every price path starts at bitcoin's live price; without a price the page gives no answer;
+  - 1,000 random price paths around the case you pick, with swings as deep as you set (77% by default);
+  - capital gains tax on the bitcoin and the shares you sell, including shares a strategy swaps for bitcoin today.
+    Pay is take-home pay;
   - borrowing against your bitcoin instead of selling it: interest, a borrowing cap, and the lender's liquidation level;
-  - a four-year cycle: bitcoin rises above its path, then falls a chosen share of its price the next year, each fall
-    15% smaller than the last, so you can see what crashes do to a loan (a loan pushed past the lender's level is
+  - a four-year cycle on the one path the chart draws: a high in bitcoin's own high years (2029, 2033 and so on),
+    then a fall the next year, each fall 15% smaller than the last (a loan pushed past the lender's level is
     liquidated);
   - bitcoin maturing: loan rates and STRC's dividend fall in a straight line to the mortgage rate by 2050;
   - the plan ends in 2050: past that, too much will change for the numbers to mean much;
@@ -62,12 +69,14 @@ your way to 2050. The answer stands in cast metal on the film's wet mirror; the 
   - swapping part of your bitcoin for STRC, Strategy's variable-rate preferred stock: its dividend rate and
     its return-of-capital tax treatment. The sources for the STRC figures are linked on the page. The borrow and
     STRC paths sit under OG Mode;
-  - saving in STRC: a share of each year's savings buys STRC at $100. While you work, its dividends buy more
-    STRC; once you are free, they pay your costs first;
+  - saving in STRC: a share of each year's savings buys STRC at its price that year. While you work, its dividends
+    buy more STRC; once you are free, they pay your costs first;
+  - STRC falls when bitcoin falls, and its dividend stops if bitcoin drops under $24,400;
   - Double Dipper: like Double Maxi, but half of what it moves, and half of your savings, go into STRC instead
     of bitcoin.
 - `js/sim/model.js` is the model, with no page code. `node tools/test-sim.mjs` checks it against the Bitcoin24
-  workbook figures and against hand-worked tax, loan and STRC cases.
+  workbook figures and against hand-worked tax, loan, STRC and price-path cases. `node tools/fit-swing.mjs` fits
+  the swing slider to the volatility of the random paths.
 - The simulator also lives on its own at [darbsllim/sovereignty-simulator](https://github.com/darbsllim/sovereignty-simulator),
   a fork of Bitcoin24 that keeps its history. `python3 tools/export_sim.py <folder>` writes it from this site.
 - `js/sim/scene.js` draws the sunrise and `js/sim/ui.js` runs the controls. The years use Playfair Display's
@@ -77,7 +86,8 @@ An illustration, not financial or tax advice.
 
 ## But what about quantum?
 
-Below the simulator, the page embeds [The Construct](https://sene1337.github.io/quantum-construct/): zoom into
+Below the simulator, the page sorts the December 2026 cryptography news into what is confirmed and what is only
+reported, then embeds [The Construct](https://sene1337.github.io/quantum-construct/): zoom into
 the math of a Bitcoin key, then out to the machines that would be needed to attack it, with every number
 sourced. A quantum computer can't print the proof either: mining holds. The weak spot is keys that are already
 visible on the chain, and Bitcoin has fixes in draft. The Construct is its own project:

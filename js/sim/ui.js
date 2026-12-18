@@ -3,11 +3,13 @@
 import * as M from './model.js';
 import { createSunrise } from './scene.js';
 
-const Y0 = 2026, YEND = 2050, SMAX = YEND - 1, H45 = M.B24.horizon; // the plan ends in 2050; later years are guesswork
+const Y0 = Math.min(2040, Math.max(2026, new Date().getFullYear())), YEND = 2050, PATHS_N = 1000, SMAX = YEND - 1, H45 = M.B24.horizon, SOON = Y0 + 10; // the plan ends in 2050; later years are guesswork
 const $ = (id) => document.getElementById(id);
-const CASES = { bear: { name: 'Bear', mult: 0.5, pl: 'half of trend' }, base: { name: 'Base', mult: 1, pl: 'power-law trend' }, bull: { name: 'Bull', mult: 1.6, pl: '1.6× trend' } };
+// endGap (power law): the share of the long-run trend bitcoin trades at by 2035, from today's share g. null = it stays at g.
+const CASES = { broken: { name: 'Broken', losing: M.LOSING.broken }, flat: { name: 'Flat', losing: M.LOSING.flat },
+  bear: { name: 'Bear', endGap: (g) => g / 2, pl: 'half as high' }, base: { name: 'Base', endGap: null, pl: 'same gap' }, bull: { name: 'Bull', endGap: () => 1, pl: 'back to trend' } };
 const PATHS = { sell: 'Selling bitcoin', borrow: 'Borrowing against it', strc: 'Swapping some for STRC' };
-const state = { model: 'b24', caseKey: 'base', strat: 2, path: 'sell', saveOverride: null, strcOverride: null, price: 0, priceSource: 'model', live: 'pending',
+const state = { model: 'b24', caseKey: 'base', strat: 0, path: 'sell', saveOverride: null, strcOverride: null, price: null, priceSource: null, live: 'pending',
   stack: 3, basis: 30000, cgt: 0.25, asm: M.defaultAssumptions() };
 const el = { assets: $('sAssets'), earn: $('sEarn'), save: $('sSave'), spend: $('sSpend'), inf: $('sInf'), vol: $('sVol'),
   rate: $('sRate'), ltv: $('sLtv'), liq: $('sLiq'), share: $('sShare'), div: $('sDiv'), strcSave: $('sStrcSave') };
@@ -46,24 +48,24 @@ const pct = (x) => { const p = x * 100; return String(+p.toFixed(Math.abs(p) >= 
 const num = (x, d) => String(+(x * 100).toFixed(d));
 const btcFmt = (b) => (b <= 0 ? '0 BTC' : b < 0.01 ? Math.round(b * 1e8).toLocaleString('en-US') + ' sats' : (b < 10 ? b.toFixed(2) : b < 1000 ? b.toFixed(1) : Math.round(b).toLocaleString('en-US')) + ' BTC');
 const yearWord = (s) => (s == null ? 'Not yet' : s === Y0 ? 'Now' : String(s));
-const currentCase = () => state.asm.cases[state.caseKey];
+const currentCase = () => state.asm.cases[state.caseKey]; // undefined for Broken and Flat
 
-function paramsFor(i, path = state.path) {
+function paramsFor(i, path = state.path, endYear = YEND) {
   const st = M.STRATEGIES[i], a = state.asm;
-  return { startYear: Y0, endYear: YEND, stack: state.stack, assets: assetsFrom(+el.assets.value), earnings: earnFrom(+el.earn.value),
+  return { startYear: Y0, endYear, stack: state.stack, assets: assetsFrom(+el.assets.value), earnings: earnFrom(+el.earn.value),
     save: state.saveOverride != null ? state.saveOverride : st.save, strcSave: state.strcOverride != null ? state.strcOverride : (st.strc || 0),
     strategy: st, mix: a.mix, returns: a.returns, tax: a.incomeTax,
     earningsGrowth: a.earningsGrowth, mortgageShare: a.mortgageShare, mortgageRate: a.mortgageRate,
     spend: spendFrom(+el.spend.value), inflation: +el.inf.value / 100,
-    basis: state.basis, cgt: state.cgt, path,
+    basis: state.basis, cgt: state.cgt, eqGain: a.eqGain, strcStress: true, path,
     borrow: { rate: +el.rate.value / 100, rateEnd: a.mortgageRate, rateYear: YEND, maxLtv: +el.ltv.value / 100, liqLtv: +el.liq.value / 100 },
     strc: { share: +el.share.value / 100, rate: +el.div.value / 100, rateEnd: a.mortgageRate, rateYear: YEND, roc: $('sRoc').checked }, ease: a.ease, workGap: true };
 }
-function pricesNow() {
-  return M.pricePath(state.model === 'power'
-    ? { model: 'power', mult: CASES[state.caseKey].mult, startYear: Y0, endYear: YEND, ease: state.asm.ease, cycle: { depth: +el.vol.value / 100 } }
-    : { model: 'b24', c: currentCase(), startYear: Y0, startPrice: state.price, endYear: YEND, ease: state.asm.ease, cycle: { depth: +el.vol.value / 100 } });
+function pricesNow(endYear = YEND) {
+  const cs = CASES[state.caseKey], o = { startYear: Y0, startPrice: state.price, endYear, ease: state.asm.ease, cycle: { depth: swing() } };
+  return M.pricePath(cs.losing ? { ...o, losing: cs.losing } : state.model === 'power' ? { ...o, model: 'power', endGap: cs.endGap } : { ...o, model: 'b24', c: currentCase() });
 }
+const swing = () => +el.vol.value / 100;
 
 const fill = (input) => input.style.setProperty('--p', ((input.value - input.min) / (input.max - input.min)) * 100 + '%');
 const press = (sel, on) => document.querySelectorAll(sel + ' button').forEach((b) => b.setAttribute('aria-pressed', String(on(b))));
@@ -74,10 +76,10 @@ function stratText(st) {
   const loan = st.extraMortgage ? `, plus a new loan of ${Math.round(st.extraMortgage * 100)}% of your real estate's value` : '';
   if (st.strc) { // Double Dipper: what it moves and what you save are split between bitcoin and STRC
     const h = (v) => (Math.abs(v - 0.5) < 1e-9 ? 'half' : Math.round(v * 100) + '%');
-    return `${st.name} moves ${part(st.convert)} of your shares, bonds and cash today${loan}: ${h(1 - st.strc)} into bitcoin, ${h(st.strc)} into STRC. `
+    return `${st.name} moves ${part(st.convert)} of your shares, bonds and cash today${loan}, less the tax on your shares' gains: ${h(1 - st.strc)} into bitcoin, ${h(st.strc)} into STRC. `
       + `Each year, ${h((1 - st.strc) * st.excess)} of your savings buy bitcoin and ${h(st.strc)} buy STRC.`;
   }
-  return `${st.name} moves ${part(st.convert)} of your shares, bonds and cash into bitcoin today${loan}. ${st.excess >= 1 ? 'All' : part(st.excess)} of your savings buy bitcoin each year.`;
+  return `${st.name} moves ${part(st.convert)} of your shares, bonds and cash into bitcoin today${loan}, less the tax on your shares' gains. ${st.excess >= 1 ? 'All' : part(st.excess)} of your savings buy bitcoin each year.`;
 }
 function syncStrategy() {
   const st = M.STRATEGIES[state.strat], d = Math.round(st.save * 100), ds = Math.round((st.strc || 0) * 100);
@@ -103,27 +105,30 @@ function syncStrategy() {
 // Typed fields: bitcoin's price today, your cost basis, your tax rate.
 const px = $('simPx'), btcIn = $('oBtc'), basisIn = $('oBasis'), cgtIn = $('oCgt');
 function showBtc() { btcIn.value = (+state.stack.toPrecision(6)).toLocaleString('en-US', { maximumFractionDigits: 8 }) + ' BTC'; fit(btcIn); }
-function showPrice() { px.value = '$' + state.price.toLocaleString('en-US', { maximumFractionDigits: state.price < 100 ? 2 : 0 }); fit(px); }
+function showPrice() { if (state.price == null) { px.value = ''; px.placeholder = '$'; fit(px); return; } px.value = '$' + state.price.toLocaleString('en-US', { maximumFractionDigits: state.price < 100 ? 2 : 0 }); fit(px); }
 function showBasis() { basisIn.value = '$' + Math.round(state.basis).toLocaleString('en-US'); fit(basisIn); }
 function showCgt() { cgtIn.value = String(+(state.cgt * 100).toFixed(2)) + '%'; fit(cgtIn); }
 function priceHint(bad) {
-  const h = $('pxHint'), cs = CASES[state.caseKey];
-  px.disabled = state.model === 'power';
-  if (state.model === 'power') { h.textContent = `Not used by the power law. Its 2026 price on the ${cs.name} path is ${big(M.powerLaw(Y0) * cs.mult)}.`; return; }
-  if (bad) { h.textContent = 'Type a price above $0, like 110000 or 110k.'; return; }
-  if (state.priceSource === 'live') h.textContent = 'Live price from mempool.space. Edit it if you like.';
-  else if (state.priceSource === 'user') h.textContent = 'Your price.';
-  else h.textContent = `Bitcoin24 model value for 2026, ${cs.name} case. ` + (state.live === 'pending' ? 'Checking the live price…' : 'Edit it to match the market.');
+  const h = $('pxHint');
+  h.textContent = bad ? 'Type a price above $0, like 45000 or 45k.'
+    : state.priceSource === 'live' ? 'Live price. Every path starts here. Edit it if you like.'
+      : state.priceSource === 'user' ? 'Your price. Every path starts here.'
+        : state.live === 'pending' ? 'Checking the live price…' : 'The live price did not load. Type bitcoin\'s price to see your year.';
 }
-function useModelPrice() { state.price = Math.round(M.modelPrice(currentCase(), Y0)); showPrice(); }
 function syncCases() {
   press('#simModels', (b) => b.dataset.model === state.model);
   press('#simCases', (b) => b.dataset.case === state.caseKey);
-  for (const k in CASES) { const c = state.asm.cases[k]; $('c' + k).textContent = state.model === 'power' ? CASES[k].pl : `${pct(c.arr)} → ${pct(c.floor)}`; }
-  const c = currentCase();
-  $('caseHint').textContent = state.model === 'power'
-    ? `Each path is a multiple of the power-law trend, every year to ${YEND}.`
-    : `${CASES[state.caseKey].name}: ${pct(c.arr)} a year in 2025, ${num(c.red, 2)} points lower each year, never below ${pct(c.floor)}. After 2045, growth with world assets, easing toward ${pct(state.asm.ease.floor)}.`;
+  const gap = state.price ? state.price / M.powerLaw(Y0) : null, power = state.model === 'power';
+  for (const k in CASES) {
+    const c = state.asm.cases[k], cs = CASES[k];
+    $('c' + k).textContent = k === 'broken' ? 'falls 90%' : k === 'flat' ? 'no growth' : power ? cs.pl : `${pct(c.arr)} → ${pct(c.floor)}`;
+  }
+  const c = currentCase(), name = CASES[state.caseKey].name;
+  $('caseHint').textContent = state.caseKey === 'broken' ? `Broken: bitcoin falls 90% by ${Y0 + M.LOSING.broken.over} and stays there, as it might if its signatures were broken before the fix.`
+    : state.caseKey === 'flat' ? 'Flat: bitcoin stays at today\'s price in dollars, while your costs keep rising.'
+      : power ? (gap ? `The power law is bitcoin's long-run trend. Today's price is ${Math.round(gap * 100)}% of it. ` : '')
+        + { bear: 'Bear: that share halves by 2035.', base: 'Base: that share stays the same.', bull: 'Bull: the price is back on the trend by 2035.' }[state.caseKey]
+        : `${name}: ${pct(M.arrFor(c, Y0 + 1))} growth in ${Y0 + 1}, ${num(c.red, 2)} points lower each year, never below ${pct(c.floor)}. After 2045, growth with world assets.`;
   $('asmCase').textContent = CASES[state.caseKey].name;
 }
 function syncPath() {
@@ -132,9 +137,9 @@ function syncPath() {
 }
 
 const ASM = [
-  ['aArr', (a) => a.cases[state.caseKey].arr, (a, v) => { a.cases[state.caseKey].arr = v; }, 2],
-  ['aRed', (a) => a.cases[state.caseKey].red, (a, v) => { a.cases[state.caseKey].red = v; }, 2],
-  ['aFloor', (a) => a.cases[state.caseKey].floor, (a, v) => { a.cases[state.caseKey].floor = v; }, 2],
+  ['aArr', (a) => a.cases[state.caseKey]?.arr, (a, v) => { a.cases[state.caseKey].arr = v; }, 2],
+  ['aRed', (a) => a.cases[state.caseKey]?.red, (a, v) => { a.cases[state.caseKey].red = v; }, 2],
+  ['aFloor', (a) => a.cases[state.caseKey]?.floor, (a, v) => { a.cases[state.caseKey].floor = v; }, 2],
   ['mEq', (a) => a.mix.equity, (a, v) => { a.mix.equity = v; }, 2],
   ['mRe', (a) => a.mix.realEstate, (a, v) => { a.mix.realEstate = v; }, 2],
   ['mBd', (a) => a.mix.bonds, (a, v) => { a.mix.bonds = v; }, 2],
@@ -143,6 +148,7 @@ const ASM = [
   ['rRe', (a) => a.returns.realEstate, (a, v) => { a.returns.realEstate = v; }, 'f2'],
   ['rBd', (a) => a.returns.bonds, (a, v) => { a.returns.bonds = v; }, 'f2'],
   ['rCu', (a) => a.returns.currency, (a, v) => { a.returns.currency = v; }, 'f2'],
+  ['aGain', (a) => a.eqGain, (a, v) => { a.eqGain = v; }, 2],
   ['aTax', (a) => a.incomeTax, (a, v) => { a.incomeTax = v; }, 2],
   ['aGrow', (a) => a.earningsGrowth, (a, v) => { a.earningsGrowth = v; }, 2],
   ['aMort', (a) => a.mortgageShare, (a, v) => { a.mortgageShare = v; }, 2],
@@ -152,7 +158,7 @@ const ASM = [
   ['eHalf', (a) => a.ease.halfLife, (a, v) => { a.ease.halfLife = v; }, 'raw'],
 ];
 function syncAssumptions() {
-  for (const [id, get, , d] of ASM) { const v = get(state.asm); $(id).value = d === 'raw' ? String(+v.toFixed(2)) : d === 'f2' ? (v * 100).toFixed(2) : num(v, d); }
+  for (const [id, get, , d] of ASM) { const v = get(state.asm); $(id).disabled = v == null; $(id).value = v == null ? '' : d === 'raw' ? String(+v.toFixed(2)) : d === 'f2' ? (v * 100).toFixed(2) : num(v, d); }
   syncMixTotal();
 }
 function syncMixTotal() {
@@ -220,7 +226,7 @@ function mathTable(rows, s, runOut) {
     strc: 'In your freedom year, bitcoin sold includes the coins swapped for STRC.' }[state.path]
     + (early ? ' While you work, STRC\'s dividend buys more STRC.' : '')
     + (held ? ' Once you are free, STRC\'s dividend pays your costs first, so you sell less bitcoin.' : '');
-  const lead = s == null ? 'You are not free by ' + SMAX + ', so this shows what would happen if you stopped now.' : 'Working years are grey: your pay covers your costs, and any gap shows as bitcoin sold.';
+  const lead = s == null ? 'You are not free by ' + SMAX + ', so this shows what would happen if you stopped now.' : 'Working years are grey: your pay covers your costs; a gap comes out of your savings, then shares, bonds and cash, then bitcoin.';
   $('mathNote').textContent = `${lead} Dollars are dollars of each year. Your costs grow at your inflation rate and ease after ${state.asm.ease.after}, and so does bitcoin's growth. ${note}`;
 }
 
@@ -236,32 +242,39 @@ function warnings(p, pp, r, s, o) {
       red.add('rB');
       if (!red.has('oLtv')) why.push(`At its riskiest, your loan survives only a ${Math.floor(r.crashMargin * 100 + 1e-9)}% fall in bitcoin's price. Bitcoin fell 77% from its 2021 high to its 2022 low.`);
     }
-    if (r.forced > 0.1 * start) { red.add('rA'); why.push(`You sell ${btcFmt(r.forced)} to keep the loan under your cap, more than a tenth of your bitcoin.`); }
+    const out = soldFree(o, s);
+    if (out > 0.1 * start) { red.add('rA'); why.push(`Borrowing still sells ${btcFmt(out)} of your bitcoin by ${YEND}, more than a tenth of it.`); }
     // The loan compounds at its rate; from the first free year the smooth price grows slower than that, the loan outgrows the bitcoin.
     for (let i = 1; i < o.length; i++) {
       const rate = M.toward(p.borrow.rate, p.borrow.rateEnd, p.borrow.rateYear, o[i].y, Y0);
       if (o[i].y > YEND - 3) break; // a year or two at the very end is not a pattern worth a warning
       if (o[i].loan > 0 && pp.trend[i] / pp.trend[i - 1] - 1 < rate) {
         red.add('oRate');
-        why.push(`From ${o[i].y}, your loan's ${pct(rate)} interest is more than bitcoin's growth, so the loan grows faster than your bitcoin and you sell some every year to stay under your cap.`);
+        why.push(`From ${o[i].y}, your loan's ${pct(rate)} interest is more than bitcoin's growth, so the loan grows faster than your bitcoin, and at your cap you sell some every year.`);
         break;
       }
     }
     if (s == null && r.failReason === 'liquidated') why.push(`In ${r.failYear}, a crash pushes the loan past the lender's ${pct(liq)} of your bitcoin's value, and the lender sells.`);
   }
   const strcUsed = state.path === 'strc' || p.strcSave > 0 || p.strategy.strc > 0;
-  if (strcUsed && p.strc.rate > 0.12) { red.add('oDiv'); why.push('A dividend above 12% today is more than STRC had paid by September 2026.'); }
+  if (strcUsed && p.strc.rate > 0.12) { red.add('oDiv'); why.push('A dividend above 12% today is more than STRC had paid by December 2026.'); }
   for (const id of RED) $(id).classList.toggle('warn', red.has(id));
   const list = $('simWarn'), html = why.map((t) => `<li>${t}</li>`).join('');
   if (list.innerHTML !== html) list.innerHTML = html;
 }
 
-let sunrise = null;
+// Bitcoin sold from the freedom year on (from now, if there is none).
+const soldFree = (o, s) => o.reduce((t, q) => t + (q.y >= (s ?? Y0) ? q.sold : 0), 0);
+
+let sunrise = null, due = 0, cost = 60, ended = 0;
+// The controls' own figures change at once; the 1,000 paths follow, no more often than this machine can work them out.
 function update() {
-  const pp = pricesNow(), solveFor = (i, path) => M.solve(paramsFor(i, path), pp.price, SMAX);
-  const p = paramsFor(state.strat), r0 = M.solve(p, pp.price, SMAX), s = r0.s, yrs = s == null ? null : s - Y0;
-  const r = s == null ? Object.assign({ s: null }, M.simulate(p, pp.price, Y0)) : r0; // never free: what stopping now would do
-  const o = r.rows, runOut = s == null ? r.failYear : null;
+  labels();
+  if (due) return;
+  due = setTimeout(() => { due = 0; const t = performance.now(); results(); ended = performance.now(); cost = ended - t; }, Math.max(0, ended + cost - performance.now()));
+}
+function labels() {
+  const p = paramsFor(state.strat);
   $('oAssets').textContent = p.assets ? money(p.assets) : 'Nothing';
   $('oEarn').textContent = p.earnings ? money(p.earnings) : 'Nothing';
   $('oSave').textContent = Math.round(p.save * 100) + '%';
@@ -280,13 +293,6 @@ function update() {
   $('oVol').textContent = +el.vol.value ? el.vol.value + '%' : 'None';
   [...Object.values(el), $('sBtc'), $('sBasis'), $('sCgt')].forEach(fill);
 
-  const noPay = !(p.earnings > 0), liquidated = s == null && r.failReason === 'liquidated';
-  const ends = liquidated ? `in ${runOut} a crash would push your loan past the lender's limit, and the lender would sell your bitcoin` : `what you own would run out in ${runOut}`;
-  const verdict = s == null ? (noPay && runOut ? `With no pay, you live on what you own from now, and ${ends}. Spend less, or try another path.`
-      : runOut ? `Not by ${SMAX}. If you stopped now, ${ends}. Spend less, earn more, or try another path.` : `Not by ${SMAX}. Life outruns what you own. Spend less, earn more, or try another path.`)
-    : s === Y0 ? `You could stop today. What you own pays for your life through ${YEND}.`
-      : `Free in ${s}, ${yrs} year${yrs > 1 ? 's' : ''} from now. What you own then pays for your life through ${YEND}.`;
-  if ($('simVerdict').textContent !== verdict) $('simVerdict').textContent = verdict; // a live region: speak only real changes
   $('sBtc').setAttribute('aria-valuetext', btcFmt(state.stack));
   for (const [input, out] of [[el.assets, 'oAssets'], [el.earn, 'oEarn'], [el.save, 'oSave'], [el.strcSave, 'oStrcSave'], [el.spend, 'oSpend'], [el.inf, 'oInf'],
     [el.rate, 'oRate'], [el.ltv, 'oLtv'], [el.liq, 'oLiq'], [el.share, 'oShare'], [el.div, 'oDiv'], [el.vol, 'oVol']]) input.setAttribute('aria-valuetext', $(out).textContent);
@@ -294,22 +300,61 @@ function update() {
   const E = state.asm.ease;
   $('infHint').textContent = `How fast your costs rise each year, not the CPI. Your rate holds through ${E.after}, then eases toward ${pct(E.floor)}: the gap halves every ${+E.halfLife.toFixed(1)} years. Bitcoin24 assumes 6% monetary inflation and 2% CPI.`;
   $('ltvHint').textContent = 'You borrow for your costs until the loan reaches this share of your bitcoin\'s value. Past it, you sell bitcoin to bring the loan back down.';
-  $('simYearBig').textContent = yearWord(s);
-  $('pinYear').textContent = s == null ? (runOut ? `${liquidated ? 'Liquidated' : 'Runs out'} in ${runOut}` : `Not by ${SMAX}`) : s === Y0 ? 'Free now' : `Free in ${s}`;
   $('pinPath').textContent = PATHS[state.path];
   $('advNow').textContent = PATHS[state.path];
+  $('rateHint').textContent = `The model lets this rate fall in a straight line to the mortgage rate (${pct(state.asm.mortgageRate)}, under Assumptions) by ${YEND}, as bitcoin matures. Lenders may not agree.`;
+  $('pathNote').textContent = swing() ? 'These figures and the chart follow one path: the middle of the 1,000, with a crash after each four-year high.' : 'These figures and the chart follow the smooth path, with no crashes.';
+  $('trendToday').textContent = money(M.powerLaw(Y0));
+}
+const say = (id, text) => { if ($(id).textContent !== text) $(id).textContent = text; }; // live regions: speak only real changes
+const range = (id, mid, lo, hi) => { $(id).innerHTML = mid + (lo === hi ? '' : `<small>${lo} to ${hi} in eight of ten paths</small>`); };
+
+// Without bitcoin's real price there is no answer to show.
+function noPrice() {
+  say('simVerdict', state.live === 'pending' ? 'Checking bitcoin\'s price…' : 'Bitcoin\'s live price did not load. Type it in below to see your year.');
+  for (const id of ['yNine', 'yHalf', 'yLasts', 'rToday', 'r2045', 'rPx', 'rShare', 'rTax', 'r2090', 'rA', 'rB', 'tPath', 'tSoon', 'tBeat']) $(id).textContent = '—';
+  for (const id of ['tPathText', 'tSoonText', 'tBeatText', 'chartFreeLabel', 'chartMax', 'pinYear', 'simYearBig', 'simWarn', 'mathRows']) $(id).textContent = '';
+  for (const id of ['chartLine', 'chartArea']) $(id).setAttribute('d', '');
+  document.querySelectorAll('#simStrats b, #simPaths b').forEach((b) => { b.textContent = '—'; });
+}
+
+function results() {
+  if (!(state.price > 0)) { noPrice(); return; }
+  const pp = pricesNow(), paths = M.randomPaths(pp.trend, swing(), PATHS_N, Y0), oddsFor = (i, path) => M.odds(paramsFor(i, path), paths, SMAX);
+  const p = paramsFor(state.strat), q = oddsFor(state.strat), s = q.nine, yrs = s == null ? null : s - Y0;
+  const r = M.simulate(p, pp.price, s ?? Y0), o = r.rows, runOut = r.failYear; // the drawn path. Not free in nine of ten: what stopping now would do
+  const noPay = !(p.earnings > 0), liquidated = r.failReason === 'liquidated';
+  // Past 2050 only to see when the money runs out; the freedom year itself is tested to 2050.
+  const far = M.lasts(paramsFor(state.strat, state.path, 2090), M.randomPaths(pricesNow(2090).trend, swing(), PATHS_N / 2, Y0), s ?? Y0);
+  const until = (y) => (!isFinite(y) ? 'past 2090' : y <= Y0 ? 'this year' : String(y - 1));
+
+  const verdict = !swing() ? (s === Y0 ? `You could stop today, if bitcoin follows the smooth path exactly.` : s != null ? `Free in ${s}, if bitcoin follows the smooth path exactly. It never has.` : `Not by ${SMAX}, even if bitcoin follows the smooth path exactly.`)
+    : s === Y0 ? `You could stop today in nine of ten price paths. What you own pays for your life through ${YEND}.`
+    : s != null ? `Free in ${s} in nine of ten price paths, ${yrs} year${yrs > 1 ? 's' : ''} from now.` + (q.half < s ? ` In half of them, ${q.half === Y0 ? 'you could stop today' : q.half}.` : '')
+      : noPay ? (far.middle <= Y0 ? 'With no pay, what you own does not cover this year.' : `With no pay, you live on what you own from now. In half of the price paths it lasts ${isFinite(far.middle) ? 'until ' : ''}${until(far.middle)}.`)
+        : q.half != null ? `Not by ${SMAX} in nine of ten price paths. In half of them, you are free in ${q.half}.`
+          : `Not by ${SMAX} in most price paths. Spend less, earn more, or own less of what is not growing.`;
+  say('simVerdict', verdict);
+  $('yNine').textContent = yearWord(s); $('yHalf').textContent = yearWord(q.half);
+  $('yNine').classList.toggle('warn', s == null);
+  $('lastsLabel').textContent = s == null ? 'If you stopped now, your money lasts until' : s === Y0 ? 'If you stop now, your money lasts until' : `If you stop in ${s}, your money lasts until`;
+  $('yLasts').innerHTML = !swing() ? until(far.middle) : `${until(far.middle)}<small>middle path; ${until(far.bad)} in a bad one (one in ten)</small>`;
+  $('simYearBig').textContent = yearWord(s);
+  $('pinYear').textContent = s == null ? `Not by ${SMAX}, nine in ten` : `${s === Y0 ? 'Now' : s}, nine in ten`;
   if (sunrise) sunrise.show(s, yrs);
 
   const end = o[YEND - Y0], at = s == null ? null : o[s - Y0], before = s != null && s > Y0 ? o[s - Y0 - 1] : null;
-  $('rToday').textContent = big(r.netStart);
-  $('r2045').textContent = big(o[H45 - Y0].net);
-  $('rPx').textContent = big(pp.price2045);
+  const i45 = H45 - Y0, rank = (v) => { v.sort((a, b) => a - b); return (x) => v[Math.min(v.length - 1, Math.floor(x * v.length))]; };
+  const net = rank(paths.slice(0, 200).map((v) => M.simulate(p, v, s ?? Y0).rows[i45].net)), pxs = rank(paths.map((v) => v[i45]));
+  $('rToday').textContent = big(o[0].net);
+  range('r2045', big(net(0.5)), big(net(0.1)), big(net(0.9)));
+  range('rPx', big(pp.price2045), big(pxs(0.1)), big(pxs(0.9)));
   $('rShare').textContent = pct(pp.share2045);
   $('rTax').textContent = btcFmt(r.taxBtc);
   $('r2090').textContent = btcFmt(Math.max(0, end.btc - end.loan / end.price));
   let A, B;
   if (state.path === 'borrow') {
-    A = [`Bitcoin sold to stay under your cap, through ${YEND}`, btcFmt(r.forced)];
+    A = [`Bitcoin sold through ${YEND}, once you reach your cap`, btcFmt(soldFree(o, s))];
     B = ['Price fall your loan can take at its riskiest', r.peakLtv > 0 ? Math.floor(r.crashMargin * 100 + 1e-9) + '%' : 'No loan'];
   } else if (state.path === 'strc') {
     A = ['STRC you own in your freedom year', at && at.strc > 0 ? big(at.strc) : '—'];
@@ -323,10 +368,26 @@ function update() {
   $('rBLabel').textContent = B[0]; $('rB').textContent = B[1];
   chart(o, s, runOut, liquidated);
   warnings(p, pp, r, s, o);
-  $('trendToday').textContent = money(M.powerLaw(Y0));
+  whatIsTrue(p, pp, s);
 
-  document.querySelectorAll('#simStrats button').forEach((b) => { const i = +b.dataset.strat; b.querySelector('b').textContent = yearWord(i === state.strat ? s : solveFor(i).s); });
-  document.querySelectorAll('#simPaths button').forEach((b) => { const k = b.dataset.path; b.querySelector('b').textContent = yearWord(k === state.path ? s : solveFor(state.strat, k).s); });
+  document.querySelectorAll('#simStrats button').forEach((b) => { const i = +b.dataset.strat; b.querySelector('b').textContent = yearWord(i === state.strat ? s : oddsFor(i).nine); });
+  document.querySelectorAll('#simPaths button').forEach((b) => { const k = b.dataset.path; b.querySelector('b').textContent = yearWord(k === state.path ? s : oddsFor(state.strat, k).nine); });
+}
+
+// What bitcoin has to do for this plan to work, next to what it has done.
+const rate = (g) => (Math.abs(g) < 0.0005 ? '0%' : (g < 0 ? '−' : '') + String(+Math.abs(g * 100).toFixed(Math.abs(g) >= 0.1 ? 0 : 1)) + '%') + ' a year';
+function whatIsTrue(p, pp, s) {
+  const years = H45 - Y0, g = Math.pow(pp.price2045 / state.price, 1 / years) - 1, st = p.strategy;
+  const now = Date.now(), past = M.PAST.map((h) => [h.year, Math.pow(state.price / h.price, 31557600000 / (now - Date.UTC(h.year, 11, 31))) - 1]);
+  $('tPath').textContent = rate(g);
+  $('tPathText').textContent = `is bitcoin's growth to 2045 on the path you picked, ${CASES[state.caseKey].name}. It returned ${rate(past[0][1])} since the end of ${past[0][0]}, and ${rate(past[1][1])} since the end of ${past[1][0]}.`;
+  const need = M.growthToStop(p, state.price, SOON, swing(), PATHS_N / 4);
+  $('tSoon').textContent = need == null ? 'Over 200% a year' : rate(need);
+  $('tSoonText').textContent = need === 0 ? `You could stop in ${SOON} in nine of ten paths even if bitcoin never grows.` : `is what bitcoin has to grow for you to stop in ${SOON}, ten years from now, in nine of ten paths.`;
+  // The chosen strategy against doing nothing; on Normie, BTC Maxi against you.
+  const i = state.strat || 2, other = M.STRATEGIES[i], beat = M.growthToBeat(paramsFor(i), { ...paramsFor(0), strcSave: 0 }, state.price, H45), same = !(p.assets > 0) && !(p.save > 0);
+  $('tBeatRow').hidden = beat == null || beat <= -0.3 || same;
+  if (beat != null) { $('tBeat').textContent = rate(beat); $('tBeatText').textContent = `is where ${other.name} starts to beat Normie. If bitcoin grows less than that to 2045, ${other.name} leaves you with less, after tax, than leaving your money where it is.`; }
 }
 
 function init() {
@@ -365,14 +426,14 @@ function init() {
   $('strcReset').addEventListener('click', () => { state.strcOverride = null; syncStrategy(); update(); el.strcSave.focus(); });
   document.querySelectorAll('#simModels button').forEach((b) => b.addEventListener('click', () => { state.model = b.dataset.model; syncCases(); priceHint(); update(); }));
   document.querySelectorAll('#simCases button').forEach((b) => b.addEventListener('click', () => {
-    state.caseKey = b.dataset.case; if (state.priceSource === 'model') useModelPrice();
+    state.caseKey = b.dataset.case;
     syncCases(); syncAssumptions(); priceHint(); update();
   }));
   px.addEventListener('input', () => {
     fit(px);
     const v = parse(px.value, true);
     if (bad(px, !(v > 0))) { priceHint(true); return; }
-    state.price = v; state.priceSource = 'user'; priceHint(); update();
+    state.price = v; state.priceSource = 'user'; priceHint(); syncCases(); update();
   });
   px.addEventListener('change', () => { bad(px, false); showPrice(); priceHint(); });
   for (const [id, , set, d] of ASM) {
@@ -381,13 +442,12 @@ function init() {
       let v = parseFloat(inp.value); if (!isFinite(v)) return;
       v = Math.min(+inp.max, Math.max(+inp.min, v));
       set(state.asm, d === 'raw' ? v : v / 100); syncMixTotal();
-      if (state.priceSource === 'model' && ['aArr', 'aRed', 'aFloor'].includes(id)) useModelPrice();
       syncCases(); update();
     });
     inp.addEventListener('change', () => syncAssumptions());
   }
   $('asmReset').addEventListener('click', () => {
-    state.asm = M.defaultAssumptions(); if (state.priceSource === 'model') useModelPrice();
+    state.asm = M.defaultAssumptions();
     syncAssumptions(); syncCases(); priceHint(); update();
   });
 
@@ -396,23 +456,27 @@ function init() {
   new ResizeObserver(pin).observe(view);
   window.addEventListener('resize', pin);
 
-  useModelPrice(); showBtc(); showBasis(); showCgt(); syncStrategy(); syncCases(); syncPath(); syncAssumptions(); priceHint(); update(); pin();
+  $('xStart').textContent = Y0; $('xMid').textContent = Math.round((Y0 + YEND) / 2);
+  showPrice(); showBtc(); showBasis(); showCgt(); syncStrategy(); syncCases(); syncPath(); syncAssumptions(); priceHint(); update(); pin();
   fetchLive();
   startScene();
 }
 
-function fetchLive() {
-  if (!window.fetch || !window.AbortController) { state.live = 'failed'; priceHint(); return; }
-  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 3000);
-  fetch('https://mempool.space/api/v1/prices', { signal: ctl.signal })
-    .then((r) => (r.ok ? r.json() : Promise.reject(new Error('HTTP ' + r.status))))
-    .then((j) => {
-      const usd = +(j && j.USD); if (!(usd > 0)) throw new Error('No USD price');
+// Two public sources, one after the other. With neither, the page asks for the price.
+const SOURCES = [['https://mempool.space/api/v1/prices', (j) => +j.USD], ['https://api.coinbase.com/v2/prices/BTC-USD/spot', (j) => +j.data.amount]];
+async function fetchLive() {
+  for (const [url, read] of SOURCES) {
+    const ctl = window.AbortController ? new AbortController() : null, timer = setTimeout(() => ctl && ctl.abort(), 4000);
+    try {
+      const r = await fetch(url, ctl ? { signal: ctl.signal } : {}); if (!r.ok) throw new Error('HTTP ' + r.status);
+      const usd = read(await r.json()); if (!(usd > 0)) throw new Error('No USD price');
       state.live = 'ok';
-      if (state.priceSource === 'model') { state.price = usd; state.priceSource = 'live'; showPrice(); priceHint(); update(); } else priceHint();
-    })
-    .catch(() => { state.live = 'failed'; priceHint(); })
-    .finally(() => clearTimeout(timer));
+      if (state.priceSource == null) { state.price = usd; state.priceSource = 'live'; showPrice(); syncCases(); update(); }
+      break;
+    } catch (e) { /* try the next one */ } finally { clearTimeout(timer); }
+  }
+  if (state.live !== 'ok') { state.live = 'failed'; if (state.priceSource == null) update(); }
+  priceHint();
 }
 
 // The scene is built when the section comes near (so it never slows the rest of the page as it loads),

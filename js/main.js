@@ -3,7 +3,7 @@
 import { Chain } from './chain.js';
 import { fmtInt } from './util.js';
 
-let drawHud = null;
+let drawHud = null, ready = false;
 async function filmModules() {
   const [film, timing, tex, hud, story, look, gold, paper, proof] = await Promise.all([import('./film.js'), import('./timing.js'),
     import('./tex.js'), import('./hud.js'), import('./story.js'), import('./lookdev.js'), import('./stages/gold.js'),
@@ -137,8 +137,6 @@ function player(film, chain, hg, hud, W, H) {
 
   playBtn.disabled = false;
   label.textContent = 'Play';
-  const coverSim = $('coverSim');
-  if (coverSim) coverSim.textContent = 'Or find your freedom year below ↓';
 
   // Song time, smoothed between the audio element's coarse updates.
   const now = () => {
@@ -237,6 +235,8 @@ function player(film, chain, hg, hud, W, H) {
     $('fine').textContent = 'Every frame you just watched is a mined block. Scroll down to verify them.';
   });
   // "0:44 in the film" links jump the film to the scene that shows the idea.
+  ready = true;
+  if (wanted != null) seekTo(wanted);
   document.querySelectorAll('[data-seek]').forEach((a) => a.addEventListener('click', (e) => {
     e.preventDefault();
     $('stage').scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -316,7 +316,20 @@ function player(film, chain, hg, hud, W, H) {
 
 const VIDEO_URL = 'https://github.com/sene1337/cant-print-the-proof/releases/latest';
 
-boot().catch((e) => {
+// The film sits below the simulator, so its scenes are built only when the visitor gets near it, or asks for a moment of it.
+function start() {
+  if (start.done) return;
+  start.done = true;
+  boot().catch(failed);
+}
+let wanted = null; // a "0:44 in the film" link pressed before the film was ready
+if (CAPTURE) start();
+else {
+  new IntersectionObserver((es, io) => { if (es.some((e) => e.isIntersecting)) { io.disconnect(); start(); } }, { rootMargin: '900px 0px' }).observe(document.getElementById('stage'));
+  document.querySelectorAll('[data-seek]').forEach((a) => a.addEventListener('click', () => { if (!ready) { wanted = Number(a.dataset.seek); start(); } }));
+}
+
+function failed(e) {
   console.error(e);
   window.__error = String(e && e.stack || e);
   if (CAPTURE) return;
@@ -330,4 +343,4 @@ boot().catch((e) => {
     btn.addEventListener('click', () => { location.href = VIDEO_URL; });
   }
   if (fine) fine.textContent = 'This browser can’t draw the film live, so here is the rendered version.';
-});
+}

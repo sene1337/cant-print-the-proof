@@ -39,6 +39,7 @@ copy('data/sim-glyphs.json')
 copy('simulator/index.html', 'reference/v2.html')  # the first versions of the model, kept for the regression test
 test = read('tools/test-sim.mjs').replace("'../js/sim/model.js'", "'../js/model.js'").replace("'../simulator/index.html'", "'../reference/v2.html'")
 write('tools/test-sim.mjs', test)
+write('tools/fit-swing.mjs', read('tools/fit-swing.mjs').replace("'../js/sim/model.js'", "'../js/model.js'"))
 
 # three.js (MIT): the core and the post-processing the scene uses.
 for f in ['three.module.js', 'three.core.js', 'LICENSE',
@@ -88,7 +89,7 @@ write('index.html', f"""<!DOCTYPE html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Sovereignty Simulator</title>
-<meta name="description" content="Find your freedom year: the first year you could stop working and live on what you own, with bitcoin. Built on Bitcoin24, with taxes, borrowing, STRC and bitcoin's four-year cycle.">
+<meta name="description" content="Find your freedom year: the first year you could stop working and live on what you own, with bitcoin, tested against 1,000 price paths. Built on Bitcoin24, with losing cases, taxes, borrowing and STRC.">
 <meta name="theme-color" content="#060504">
 <meta name="twitter:card" content="summary">
 <meta name="twitter:creator" content="@bradmillscan">

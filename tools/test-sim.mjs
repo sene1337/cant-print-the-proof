@@ -278,34 +278,101 @@ console.log('\nWhile you work, your pay covers your costs; any gap comes from sa
 // ---------- Four-year cycles (the simulator's own volatility) ----------
 console.log('\nFour-year cycles');
 {
-  const A = M.defaultAssumptions(), E = A.ease, c = A.cases.base;
-  const flat = M.pricePath({ model: 'b24', c, startYear: Y0, startPrice: 84000, endYear: YEND, ease: E });
-  const zero = M.pricePath({ model: 'b24', c, startYear: Y0, startPrice: 84000, endYear: YEND, ease: E, cycle: { depth: 0 } });
+  const c = M.defaultAssumptions().cases.base, E = M.defaultAssumptions().ease, Y0 = 2026, YEND = 2050;
+  const mk = (cycle) => M.pricePath({ model: 'b24', c, startYear: Y0, startPrice: 45000, endYear: YEND, ease: E, cycle });
+  const flat = mk(undefined), zero = mk({ depth: 0 }), cy = mk({ depth: 0.75 });
+  const px = (y) => cy.price[y - Y0], rel = (y) => cy.price[y - Y0] / flat.price[y - Y0];
   report(zero.price.every((v, i) => v === flat.price[i]), 'A 0% cycle leaves every price as it was', '');
-  const cy = M.pricePath({ model: 'b24', c, startYear: Y0, startPrice: 84000, endYear: YEND, ease: E, cycle: { depth: 0.75 } });
-  const rel = (y) => cy.price[y - Y0] / cy.trend[y - Y0];
-  report(cy.price[0] === 84000 && cy.price2045 === flat.price2045, 'Today\'s price and the 2045 trend figures are untouched', `${cy.price[0]}, ${cy.price2045.toFixed(0)}`);
-  const px = (y) => cy.price[y - Y0];
-  near('From the 2027 high, the price falls 75% in 2028', 1 - px(2028) / px(2027), 0.75, 1e-9);
-  near('Each fall is 15% smaller than the one before: 2031 to 2032 falls 63.75%', 1 - px(2032) / px(2031), 0.75 * 0.85, 1e-9);
-  near('The high sits as far above the path as the low sits below it', rel(2031) * rel(2032), 1, 1e-9);
-  report(rel(2029) === 1 && rel(2030) === 1 && rel(2045) === 1, 'Between cycles, and in 2045, bitcoin is on its path', `${rel(2029)}, ${rel(2045)}`);
-  near('By the sixth cycle (2047 to 2048) the fall is 0.75 x 0.85^5', 1 - px(2048) / px(2047), 0.75 * Math.pow(0.85, 5), 1e-9);
+  near('The highs fall in bitcoin\'s own high years (2025 + 4): from 2029 the price falls 75% in 2030', 1 - px(2030) / px(2029), 0.75, 1e-9);
+  near('Each fall is 15% smaller than the one before: 2033 to 2034 falls 63.75%', 1 - px(2034) / px(2033), 0.6375, 1e-9);
+  report([2026, 2027, 2028, 2031, 2032].every((y) => rel(y) === 1), 'Between cycles bitcoin is on its path, and today is today\'s price', `${rel(2026)}, ${rel(2031)}`);
+  near('By the fifth cycle (2045 to 2046) the fall is 0.75 x 0.85^4', 1 - px(2046) / px(2045), 0.75 * Math.pow(0.85, 4), 1e-9);
+  near('The high sits as far above the path as the low sits below it', rel(2029) * rel(2030), 1, 1e-9);
   // A loan near its cap in a deep cycle gets liquidated; a small one lives.
   // Borrowing from now against a stack, with no pay; stack, costs, cap, loan rate and crash depth vary.
+  const A = M.defaultAssumptions();
   const B = ({ stack = 5, spend = 1e5, cap = 0.6, rate = 0.1, depth = 0, k = 'base' }) => {
     const L = life({ stack, assets: 0, earn: 0, save: 0, spend, inf: 0.03 });
     Object.assign(L.p, { path: 'borrow', basis: 20000, cgt: 0.25, borrow: { rate, maxLtv: cap, liqLtv: 0.8 }, ease: E, workGap: true });
     const pp = M.pricePath({ model: 'b24', c: A.cases[k], startYear: Y0, startPrice: 84000, endYear: YEND, ease: E, cycle: { depth } });
     return M.simulate(L.p, pp.price, Y0);
   };
-  const big = B({ spend: 2.5e5, depth: 0.8 }), calm = B({ spend: 2.5e5, depth: 0 }), small = B({ spend: 2.5e5, cap: 0.1, depth: 0.8 });
+  const big = B({ stack: 10, spend: 2.5e5, depth: 0.8 }), calm = B({ stack: 10, spend: 2.5e5, depth: 0 }), small = B({ stack: 10, spend: 2.5e5, cap: 0.1, depth: 0.8 });
   report(big.failReason === 'liquidated', 'A loan at a 60% cap in an 80% crash is liquidated', `${big.failReason} in ${big.failYear}`);
-  report(calm.failReason !== 'liquidated', 'The same loan with no crash is not liquidated', `${calm.failReason || 'lasts to 2090'}`);
-  report(small.failReason !== 'liquidated', 'A loan held to a 10% cap survives the 80% crash', `${small.failReason || 'lasts to 2090'}`);
+  report(!calm.failYear || calm.failYear > big.failYear + 4, 'The same loan with no crash lasts years longer', `${big.failYear} with the crash, ${calm.failYear || 'never'} without`);
+  report(small.failReason !== 'liquidated', 'A loan held to a 10% cap survives the 80% crash', `${small.failReason || 'lasts to 2050'}`);
   const f0 = B({ stack: 20, spend: 2e5, cap: 0.3, depth: 0, k: 'bear' }), f1 = B({ stack: 20, spend: 2e5, cap: 0.3, depth: 0.5, k: 'bear' });
   report(f1.failYear < f0.failYear, 'In the Bear case, 50% crashes make a borrower run out sooner',
     `runs out ${f1.failYear} vs ${f0.failYear}; forced sales ${f1.forced.toFixed(2)} vs ${f0.forced.toFixed(2)} BTC`);
+}
+
+// ---------- Bitcoin can lose, and every model starts from today's price ----------
+console.log('\nLosing cases and the real starting price');
+const Q = (o) => { // the page's default person, with every rule the page switches on
+  const A = M.defaultAssumptions(), st = M.STRATEGIES[o.i ?? 0];
+  return { startYear: 2026, endYear: 2050, stack: 3, assets: 1e6, earnings: 1.5e5, save: st.save, strcSave: st.strc || 0, strategy: st, mix: A.mix, returns: A.returns,
+    tax: A.incomeTax, earningsGrowth: A.earningsGrowth, mortgageShare: A.mortgageShare, mortgageRate: A.mortgageRate, spend: 1.1e5, inflation: 0.07, basis: 30000, cgt: 0.25,
+    eqGain: A.eqGain, strcStress: true, path: 'sell', borrow: { rate: 0.1, rateEnd: 0.05, rateYear: 2050, maxLtv: 0.15, liqLtv: 0.8 },
+    strc: { share: 0.3, rate: 0.12, rateEnd: 0.05, rateYear: 2050, roc: true }, ease: A.ease, workGap: true, ...o };
+};
+const trendOf = (o) => M.pricePath({ startYear: 2026, startPrice: 45000, endYear: 2050, ease: M.defaultAssumptions().ease, ...o }).trend;
+{
+  const br = trendOf({ model: 'b24', losing: M.LOSING.broken }), fl = trendOf({ model: 'power', losing: M.LOSING.flat });
+  near('Broken: 90% gone by 2028', br[2], 4500, 1e-9, (v) => '$' + v.toFixed(0));
+  report(br[24] === br[2], 'and it never comes back', '');
+  report(fl.every((v) => v === 45000), 'Flat: today\'s price for good, in either price model', '');
+  for (const endGap of [(g) => g / 2, null, () => 1]) report(trendOf({ model: 'power', endGap })[0] === 45000, 'The power law starts from today\'s price', '');
+  near('Its Bull closes the gap to the trend by 2035', trendOf({ model: 'power', endGap: () => 1 })[9], M.powerLaw(2035), 1e-9);
+  near('Its Bear doubles the gap by 2035', trendOf({ model: 'power', endGap: (g) => g / 2 })[9] / trendOf({ model: 'power', endGap: null })[9], 0.5, 1e-9);
+}
+
+// ---------- Tax on the move into bitcoin, and on shares sold later ----------
+console.log('\nTax when shares are sold');
+{
+  const p = Q({ i: 2 }), flat = Array(25).fill(45000), w = M.simulate(p, flat, Infinity);
+  // BTC Maxi moves 80% of $300K shares, $150K bonds and $50K cash. 30% of the shares' value is gain, taxed at 25%.
+  const tax = 0.8 * 3e5 * 0.3 * 0.25;
+  near('BTC Maxi pays tax on the shares it sells today', w.rows[0].taxPaid, tax, 1e-9, (v) => '$' + v.toFixed(0));
+  near('and buys bitcoin with what is left', (w.rows[0].btc - 3) * 45000, 0.8 * 5e5 - tax, 1e-9, (v) => '$' + v.toFixed(0));
+  near('Normie pays none today', M.simulate(Q({ i: 0 }), flat, Infinity).rows[0].taxPaid + 1, 1, 1e-12);
+  const a = M.simulate(Q({ i: 0, stack: 0 }), flat, 2040).rows[14], b = M.simulate(Q({ i: 0, stack: 0, eqGain: undefined }), flat, 2040).rows[14];
+  report(a.taxPaid > 0 && a.eq < b.eq, 'Normie pays tax on shares sold to live on, like everyone else', `$${Math.round(a.taxPaid)}`);
+}
+
+// ---------- STRC falls with bitcoin ----------
+console.log('\nSTRC under stress');
+{
+  const one = (px) => M.simulate(Q({ i: 4, earnings: 0, save: 0, spend: 0, mortgageShare: 0 }), px, Infinity).rows;
+  const half = one([100000, 50000, 100000, 100000].concat(Array(21).fill(100000))), calm = one(Array(25).fill(100000));
+  near('Bitcoin halves: each share trades at $75', (half[1].strc) / (calm[1].strc), 0.75 * (1 + 0.1171 / 0.75) / 1.1171, 0.01);
+  report(half[2].strc > half[1].strc * 1.2, 'and comes back with bitcoin', '');
+  const gone = one([45000, 10000].concat(Array(23).fill(10000)));
+  report(gone[1].income === 0 && gone[1].strc < calm[1].strc * 0.45, 'Below $24,400 the dividend stops and STRC is worth its share of the bitcoin', `income ${gone[1].income}`);
+}
+
+// ---------- Many paths ----------
+console.log('\nMany price paths');
+{
+  const t = trendOf({ model: 'b24', c: M.defaultAssumptions().cases.base }), paths = M.randomPaths(t, 0.77, 400, 2026);
+  const mid = (y) => paths.map((q) => q[y - 2026]).sort((a, b) => a - b)[200];
+  near('The middle of the paths is the smooth path', mid(2040), t[14], 0.03);
+  report(paths.every((q) => q[0] === 45000), 'Every path starts at today\'s price', '');
+  report(M.randomPaths(t, 0, 4, 2026).every((q) => q.every((v, i) => v === t[i])), 'With no swings, every path is the smooth one', '');
+  let bad = 0;
+  for (const i of [0, 2, 3, 4]) for (const path of ['sell', 'borrow', 'strc']) { // the search against trying every year by hand
+    const p = Q({ i, path }), o = M.odds(p, paths, 2049), ok = (y) => paths.filter((q) => M.simulate(p, q, y).ok).length / 400;
+    const first = (x) => { for (let y = 2026; y <= 2049; y++) if (ok(y) >= x) return y; return null; };
+    if (o.half !== first(0.5) || Math.abs((o.nine ?? 2050) - (first(0.9) ?? 2050)) > 1) bad++;
+  }
+  report(bad === 0, 'The two years match trying every year in every path', `${bad} of 12 differ`);
+  const p = Q({ i: 2 }), o = M.odds(p, paths, 2049), l = M.lasts(p, paths, o.nine);
+  report(o.nine >= o.half && l.middle >= l.bad, 'Nine in ten is never sooner than half', `${o.half}, ${o.nine}`);
+  const g = M.growthToBeat(Q({ i: 2 }), Q({ i: 0 }), 45000, 2045);
+  const steady = (r) => Array.from({ length: 25 }, (_, k) => 45000 * Math.pow(1 + r, k)), after = (i, r) => { const z = M.simulate(Q({ i }), steady(r), Infinity).rows[19]; return z.net - z.owed; };
+  report(g > 0.05 && g < 0.15 && after(2, g + 0.01) > after(0, g + 0.01) && after(2, g - 0.01) < after(0, g - 0.01), 'BTC Maxi beats Normie only above this growth, after tax', `${(g * 100).toFixed(1)}% a year`);
+  const broken = trendOf({ model: 'b24', losing: M.LOSING.broken });
+  const loser = M.simulate(Q({ i: 2 }), broken, Infinity).rows[10].net, calm = M.simulate(Q({ i: 0 }), broken, Infinity).rows[10].net;
+  report(loser < calm, 'In Broken, BTC Maxi ends poorer than Normie', `$${Math.round(loser)} vs $${Math.round(calm)}`);
 }
 
 // ---------- Bitcoin-backed credit gets cheaper as bitcoin matures ----------
