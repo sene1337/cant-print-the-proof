@@ -35,10 +35,22 @@
 <main>
 <section id="sim" class="sim" aria-labelledby="simTitle">
   <header class="sim-head">
-    <p class="kicker">Sovereignty simulator</p>
-    <h1 id="simTitle">Your freedom year</h1>
-    <p class="byline">by <a href="https://x.com/bradmillscan">@bradmillscan</a></p>
-    <p>Set your bitcoin, what else you own and what your life costs. Tested across 1,000 volatile paths and every scenario from hyper-adoption to a cryptographic break.</p>
+    <div class="sim-toprow">
+      <div>
+        <p class="kicker">Sovereignty simulator</p>
+        <h1 id="simTitle">Your freedom year</h1>
+        <p class="byline">by <a href="https://x.com/bradmillscan">@bradmillscan</a></p>
+      </div>
+      <div class="sim-tools" aria-label="Display options">
+        <div class="seg-mini" role="group" aria-label="Currency" id="simCur">
+          <button type="button" data-cur="USD" aria-pressed="true">USD</button>
+          <button type="button" data-cur="CAD" aria-pressed="false">CAD</button>
+          <button type="button" data-cur="EUR" aria-pressed="false">EUR</button>
+        </div>
+        <button type="button" class="priv-btn" id="btnPrivacy" aria-pressed="false" title="Mask exact stack and dollar balances for sharing screenshots">Hide amounts</button>
+      </div>
+    </div>
+    <p>Set your bitcoin, your STRC cashflow, what else you own and what your life costs. Tested across 1,000 volatile paths and every scenario from hyper-adoption to a cryptographic break.</p>
   </header>
 
   <div class="sim-grid">
@@ -63,23 +75,31 @@
         <legend>You</legend>
         <div class="control">
           <label for="oBtc">Your bitcoin</label>
-          <span class="field"><input id="oBtc" type="text" inputmode="decimal" autocomplete="off" spellcheck="false"></span>
+          <span class="field priv"><input id="oBtc" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" aria-describedby="btcLeverage"></span>
           <input type="range" id="sBtc" min="0" max="1000" value="342" aria-label="Your bitcoin">
+          <p class="hint lev-line" id="btcLeverage"></p>
+        </div>
+        <div class="control strc-now">
+          <label for="oStrcNow">Your STRC today</label>
+          <span class="field strc-field priv"><input id="oStrcNow" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" aria-describedby="strcNowHint"></span>
+          <input type="range" id="sStrcNow" min="0" max="1000" value="0" aria-label="Your STRC today">
+          <p class="hint lev-line" id="strcNowHint"></p>
         </div>
         <div class="control">
-          <label for="sAssets">Everything else you own</label><output id="oAssets" for="sAssets"></output>
+          <label for="sAssets">Everything else you own</label><output id="oAssets" class="priv" for="sAssets"></output>
           <input type="range" id="sAssets" min="0" max="1000" value="500" aria-describedby="assetsHint">
-          <p class="hint" id="assetsHint">Property, shares, bonds and cash, before the mortgage. The split and the mortgage are under Assumptions.</p>
+          <p class="hint" id="assetsHint">Liquid shares, bonds, cash and property (before mortgage; exclude illiquid private venture). Split is under Assumptions.</p>
         </div>
         <div class="control">
-          <label for="sEarn">Your take-home pay per year</label><output id="oEarn" for="sEarn"></output>
+          <label for="sEarn">Your take-home pay per year</label><output id="oEarn" class="priv" for="sEarn"></output>
           <input type="range" id="sEarn" min="0" max="1000" value="438" aria-describedby="earnHint">
           <p class="hint" id="earnHint">After income tax: what reaches your bank account.</p>
         </div>
         <div class="control">
           <label for="sSave">How much you save</label><output id="oSave" for="sSave"></output>
-          <input type="range" id="sSave" min="0" max="80" step="1" value="25" aria-describedby="saveHint">
+          <input type="range" id="sSave" min="0" max="80" step="1" value="25" aria-describedby="saveHint saveLeverage">
           <p class="hint" id="saveHint"><span id="saveHintText"></span><button type="button" class="link" id="saveReset" hidden></button></p>
+          <p class="hint lev-line" id="saveLeverage"></p>
         </div>
         <details class="strc-save" id="strcSaveBox">
           <summary><span class="strc-title">Save some in STRC</span><span class="strc-split" id="saveSplit"></span></summary>
@@ -87,13 +107,28 @@
             <label for="sStrcSave">Share of your savings into STRC</label><output id="oStrcSave" for="sStrcSave"></output>
             <input type="range" id="sStrcSave" min="0" max="100" step="5" value="0" aria-describedby="strcSaveHint strcAbout">
             <p class="hint" id="strcSaveHint"><span id="strcSaveText"></span><button type="button" class="link" id="strcReset" hidden></button></p>
-            <p class="hint" id="strcAbout">STRC is Strategy's preferred stock. Here it is bought at its price that year, which falls when bitcoin falls. While you work, its dividends buy more STRC. Once you are free, they pay your costs before anything else. Set its dividend and tax in OG Mode, under Swap for STRC.</p>
+            <p class="hint" id="strcAbout">STRC is Strategy's variable-rate preferred stock ($100 stated par). Dividends reinvest while working (or cover any pay shortfall) and pay living costs first once free. Set dividend rate and return-of-capital tax treatment in OG Mode.</p>
           </div>
         </details>
         <div class="control">
-          <label for="sSpend">What your life costs per year</label><output id="oSpend" for="sSpend"></output>
-          <input type="range" id="sSpend" min="0" max="1000" value="371">
+          <label for="sSpend">What your life costs per year</label><output id="oSpend" class="priv" for="sSpend"></output>
+          <input type="range" id="sSpend" min="0" max="1000" value="371" aria-describedby="spendLeverage">
+          <p class="hint lev-line" id="spendLeverage"></p>
         </div>
+        <details class="cash-wall" id="cashWallBox">
+          <summary><span class="wall-title">One-time cash wall or debt payoff</span><span class="wall-summary priv" id="wallSummary">None</span></summary>
+          <div class="wall-body">
+            <div class="control">
+              <label for="sWallAmt">Lump-sum outflow</label><output id="oWallAmt" class="priv" for="sWallAmt"></output>
+              <input type="range" id="sWallAmt" min="0" max="1000" value="0" aria-describedby="wallHint">
+            </div>
+            <div class="control">
+              <label for="sWallYear">Year due</label><output id="oWallYear" for="sWallYear">2028</output>
+              <input type="range" id="sWallYear" min="2026" max="2049" step="1" value="2028">
+            </div>
+            <p class="hint lev-line" id="wallHint">Stress-test a balloon mortgage/VTB maturity, tax settlement or major purchase in a specific year.</p>
+          </div>
+        </details>
         <div class="control">
           <label for="sInf">Your personal inflation</label><output id="oInf" for="sInf"></output>
           <input type="range" id="sInf" min="0" max="15" step="0.5" value="7" aria-describedby="infHint">
@@ -118,7 +153,7 @@
         <legend>Tax on what you sell</legend>
         <div class="control">
           <label for="oBasis">Your cost basis per bitcoin</label>
-          <span class="field"><input id="oBasis" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" aria-describedby="basisHint"></span>
+          <span class="field priv"><input id="oBasis" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" aria-describedby="basisHint"></span>
           <input type="range" id="sBasis" min="0" max="1000" value="619" aria-label="Cost basis per bitcoin">
           <p class="hint" id="basisHint">The average price you paid for the bitcoin you hold today. Type it or slide. Bitcoin the simulator buys for you later adds to your basis at its price.</p>
         </div>
@@ -169,21 +204,30 @@
             <p>You sell bitcoin each year for what is left, and pay capital gains tax on each sale.</p>
           </div>
           <div class="panel" id="panel-borrow" hidden>
-            <p>You borrow against your bitcoin instead of selling it. The interest adds to the loan, and a loan is not a sale, so no tax is due. If the loan reaches your cap, you sell enough bitcoin to bring it back down to the cap. That sale is taxed.</p>
+            <p>You borrow against your pledged bitcoin instead of selling it. Interest compounds on the loan with no sale tax unless LTV hits your cap. Ring-fence part of your stack below 100% so unencumbered cold-vault BTC survives even a total loan liquidation.</p>
+            <div class="control">
+              <label for="sPledge">Share of your bitcoin pledged</label><output id="oPledge" for="sPledge">100%</output>
+              <input type="range" id="sPledge" min="10" max="100" step="5" value="100" aria-describedby="pledgeHint">
+              <p class="hint lev-line" id="pledgeHint"></p>
+            </div>
             <div class="control">
               <label for="sRate">Loan interest today</label><output id="oRate" for="sRate"></output>
               <input type="range" id="sRate" min="0" max="20" step="0.5" value="10" aria-describedby="rateHint">
               <p class="hint" id="rateHint">As bitcoin becomes a reserve asset, borrowing against it gets cheaper: the rate falls in a straight line to the mortgage rate (5%, under Assumptions) by 2050.</p>
             </div>
             <div class="control">
-              <label for="sLtv">Most you owe, as a share of your bitcoin's value</label><output id="oLtv" for="sLtv"></output>
+              <label for="sLtv">Borrowing cap (LTV on pledged BTC)</label><output id="oLtv" for="sLtv"></output>
               <input type="range" id="sLtv" min="5" max="60" step="1" value="15" aria-describedby="ltvHint">
-              <p class="hint" id="ltvHint">Your cap, as a share of your bitcoin's value.</p>
+              <p class="hint" id="ltvHint">Your cap, as a share of pledged bitcoin value.</p>
             </div>
             <div class="control">
-              <label for="sLiq">The lender sells your bitcoin at</label><output id="oLiq" for="sLiq"></output>
+              <label for="sMargin">Margin call warning at</label><output id="oMargin" for="sMargin">70%</output>
+              <input type="range" id="sMargin" min="30" max="90" step="1" value="70">
+            </div>
+            <div class="control">
+              <label for="sLiq">Lender liquidates pledged BTC at</label><output id="oLiq" for="sLiq"></output>
               <input type="range" id="sLiq" min="40" max="95" step="1" value="80" aria-describedby="liqHint">
-              <p class="hint" id="liqHint">The loan's share of your bitcoin's value at which the lender liquidates. The results show how far the price could fall, at your loan's riskiest point, before that happens. The model assumes the lender never calls the loan, changes its terms or fails.</p>
+              <p class="hint" id="liqHint">LTV at which the lender seizes pledged collateral. Any unpledged cold-vault BTC remains untouched.</p>
             </div>
           </div>
           <div class="panel" id="panel-strc" hidden>
@@ -327,14 +371,14 @@
       <div class="c-axis" aria-hidden="true"><span id="xStart">2026</span><span class="c-mid" id="xMid">2038</span><span>2050</span></div>
     </figure>
     <dl class="sim-results">
-      <div><dt>Net worth today</dt><dd id="rToday"></dd></div>
-      <div><dt>Net worth in 2045</dt><dd id="r2045"></dd></div>
+      <div><dt>Net worth today</dt><dd id="rToday" class="priv"></dd></div>
+      <div><dt>Net worth in 2045</dt><dd id="r2045" class="priv"></dd></div>
       <div><dt>Bitcoin price in 2045</dt><dd id="rPx"></dd></div>
       <div><dt>Bitcoin's share of world assets in 2045</dt><dd id="rShare"></dd></div>
-      <div><dt>Bitcoin paid in tax through 2050</dt><dd id="rTax"></dd></div>
-      <div><dt>Bitcoin still yours in 2050</dt><dd id="r2090"></dd></div>
-      <div><dt id="rALabel"></dt><dd id="rA"></dd></div>
-      <div><dt id="rBLabel"></dt><dd id="rB"></dd></div>
+      <div><dt>Bitcoin paid in tax through 2050</dt><dd id="rTax" class="priv"></dd></div>
+      <div><dt>Bitcoin still yours in 2050</dt><dd id="r2090" class="priv"></dd></div>
+      <div><dt id="rALabel"></dt><dd id="rA" class="priv"></dd></div>
+      <div><dt id="rBLabel"></dt><dd id="rB" class="priv"></dd></div>
     </dl>
     <p class="sim-note" id="pathNote">These figures and the chart follow one path: the middle of the 1,000, with a crash after each four-year high.</p>
   </div>

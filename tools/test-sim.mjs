@@ -452,5 +452,91 @@ console.log('\nSaving in STRC, and Double Dipper');
   report(f1[y].income > 0 && f1[y].sold < f0[y].sold, 'Once free, STRC from savings pays costs first on the sell path too', `dividend $${Math.round(f1[y].income)}; bitcoin sold ${f1[y].sold.toFixed(3)} vs ${f0[y].sold.toFixed(3)}`);
 }
 
+// ---------- Phase 2: Current STRC cashflow, ring-fenced BTC collateral, and one-time cash walls ----------
+console.log('\nCurrent STRC position, ring-fenced loan collateral, and one-time cash walls');
+{
+  // 1. Current STRC (`strcNow`) market-to-par conversion and Day-0 dividend cashflow
+  const flat45 = Array(25).fill(45000);
+  const pStrc = Q({ i: 0, stack: 5, assets: 0, earnings: 0, save: 0, spend: 1.1e5, inflation: 0, strcNow: 920000 });
+  const rStrc = M.simulate(pStrc, flat45, 2026);
+  // $920K at $92 market (f0 = 0.92) = $1,000,000 stated par -> 12% dividend = $120,000/yr net under ROC
+  near('$920K STRC at $92 market ($1M par) pays $120K net dividend in year 0 (13.04% cash yield)', rStrc.rows[0].income, 120000, 1e-9, (v) => '$' + v.toFixed(0));
+  report(rStrc.rows[0].sold === 0 && Math.abs(rStrc.rows[0].cu - 10000) < 1e-6,
+    'When STRC dividends exceed living costs, 0 BTC is sold and surplus cash accumulates',
+    `sold ${rStrc.rows[0].sold} BTC, surplus cash $${Math.round(rStrc.rows[0].cu)}`);
+
+  // Working-year paycheck shortfall covered by existing STRC dividends before selling assets
+  const pGapNoStrc = Q({ i: 0, stack: 3, assets: 0, earnings: 80000, save: 0, spend: 100000, inflation: 0, strcNow: 0 });
+  const pGapWithStrc = Q({ i: 0, stack: 3, assets: 0, earnings: 80000, save: 0, spend: 100000, inflation: 0, strcNow: 184000 }); // $200K par -> $24K/yr div covers $20K gap
+  const rNoS = M.simulate(pGapNoStrc, flat45, 2035), rWithS = M.simulate(pGapWithStrc, flat45, 2035);
+  report(rNoS.rows[0].sold > 0 && rWithS.rows[0].sold === 0,
+    'Existing STRC dividends cover a working-year pay shortfall before touching BTC',
+    `BTC sold without STRC: ${rNoS.rows[0].sold.toFixed(3)}, with STRC: ${rWithS.rows[0].sold}`);
+
+  const baseTrend = trendOf({ model: 'b24', c: M.defaultAssumptions().cases.base });
+  const basePaths = M.randomPaths(baseTrend, 0.77, 400, 2026);
+  const oNoStrc = M.odds(Q({ i: 2, strcNow: 0 }), basePaths, 2049);
+  const oWithStrc = M.odds(Q({ i: 2, strcNow: 460000 }), basePaths, 2049);
+  report(oWithStrc.nine < oNoStrc.nine, 'Holding STRC today moves the 9-in-10 freedom year earlier', `${oNoStrc.nine} -> ${oWithStrc.nine}`);
+
+  // 2. Ring-fenced loan collateral (`borrow.pledge < 1`) under early sequence-of-returns crash
+  const A = M.defaultAssumptions(), E = A.ease;
+  const baseFrom100 = M.pricePath({ model: 'b24', c: A.cases.base, startYear: 2026, startPrice: 100000, endYear: 2050, ease: E }).trend;
+  // Two flat years of borrowing ($100K), then a -73% bear crash ($27K in 2028, milder than 2022's -77%), then Base recovery
+  const earlyCrash = baseFrom100.map((v, idx) => (idx === 1 ? 100000 : idx === 2 ? 27000 : v));
+  const mkBorrow = (pledge) => {
+    const L = life({ stack: 10, assets: 0, earn: 0, save: 0, spend: 9.5e4, inf: 0.03 });
+    Object.assign(L.p, {
+      endYear: 2050, path: 'borrow', basis: 20000, cgt: 0.25,
+      borrow: { rate: 0.10, rateEnd: 0.05, rateYear: 2050, maxLtv: 0.60, marginLtv: 0.70, liqLtv: 0.80, pledge },
+      ease: E, workGap: true,
+    });
+    return M.simulate(L.p, earlyCrash, 2026);
+  };
+  const bFull = mkBorrow(1.0), bRing = mkBorrow(0.35);
+  report(!bFull.ok && bFull.failReason === 'liquidated', '100% pledged stack at 60% LTV cap is wiped out by a 73% drawdown after 2 yrs borrowing', `${bFull.failReason} in ${bFull.failYear}`);
+  report(bRing.ok && bRing.trancheLiqYear === 2028 && bRing.rows[24].vaultBtc > 0,
+    '35% ring-fenced pledge stops out only the loan tranche; cold-vault BTC survives through 2050',
+    `tranche stopped out ${bRing.trancheLiqYear}, 2050 cold vault ${bRing.rows[24].vaultBtc.toFixed(2)} BTC`);
+  const calmBorrow = M.simulate(Q({ i: 2, path: 'borrow', borrow: { rate: 0.10, rateEnd: 0.05, rateYear: 2050, maxLtv: 0.25, marginLtv: 0.70, liqLtv: 0.80, pledge: 0.6 } }), baseTrend, 2030);
+  report(calmBorrow.peakLtv > 0 && calmBorrow.marginCallMargin < calmBorrow.crashMargin,
+    'Margin-call cushion triggers ahead of hard liquidation threshold',
+    `to call ${(calmBorrow.marginCallMargin * 100).toFixed(1)}% vs to liq ${(calmBorrow.crashMargin * 100).toFixed(1)}%`);
+
+  // 3. One-time cash wall / balloon debt payoff (`cashWall`)
+  const pNoWall = Q({ i: 2 }), pWall = Q({ i: 2, cashWall: { amount: 300000, year: 2029 } });
+  const rNoW = M.simulate(pNoWall, baseTrend, 2032), rW = M.simulate(pWall, baseTrend, 2032);
+  near('Cash wall adds exact lump sum only in its due year (2029)', rW.rows[3].spend - rNoW.rows[3].spend, 300000, 1e-9, (v) => '$' + v.toFixed(0));
+  report(rW.rows[2].spend === rNoW.rows[2].spend && rW.rows[4].spend === rNoW.rows[4].spend, 'Adjacent years keep normal living-cost schedule', '');
+  const oWall = M.odds(pWall, basePaths, 2049);
+  report((oWall.nine ?? 9999) >= oNoStrc.nine && rW.rows[24].net < rNoW.rows[24].net,
+    'A $300K cash wall reduces ending net worth and never advances freedom', `freedom ${oNoStrc.nine} -> ${oWall.nine}`);
+
+  // 4. simFast vs full simulate() parity across all Phase 2 features
+  let p2Mismatch = 0, netMismatch = 0;
+  const buf = new Float64Array(25);
+  for (const strcNow of [0, 300000]) for (const pledge of [1, 0.45]) for (const cw of [null, { amount: 250000, year: 2028 }]) {
+    for (const path of ['sell', 'borrow', 'strc']) {
+      const pT = Q({
+        i: 2, path, strcNow, cashWall: cw,
+        borrow: { rate: 0.10, rateEnd: 0.05, rateYear: 2050, maxLtv: 0.45, marginLtv: 0.70, liqLtv: 0.80, pledge },
+      });
+      const P = M.prep(pT);
+      for (let k = 0; k < 12; k++) {
+        const sT = 2026 + (k % 15);
+        const full = M.simulate(pT, basePaths[k], sT, false), lite = M.simulate(pT, basePaths[k], sT, true);
+        if (full.ok !== lite.ok || full.failYear !== lite.failYear) p2Mismatch++;
+        M.simFast(P, basePaths[k], sT, false, -1, buf);
+        for (let j = 0; j <= 24; j++) {
+          if (Math.abs(buf[j] - Math.max(0, full.rows[j].net)) > 1e-4 * Math.max(1, Math.abs(full.rows[j].net))) netMismatch++;
+        }
+      }
+    }
+  }
+  report(p2Mismatch === 0 && netMismatch === 0,
+    'simFast matches full simulate() solvency & net-worth series across all Phase 2 features (288 runs)',
+    `solvency mismatches: ${p2Mismatch}, net mismatches: ${netMismatch}`);
+}
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

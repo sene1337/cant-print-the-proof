@@ -59,7 +59,9 @@ cast metal on the film's wet mirror; the sooner it comes, the higher the sun.
   - 1,000 correlated random paths across both bitcoin (77% typical max drawdown by default) and equities (16% historical annual volatility, 0.35 correlation), plus an interactive Quantum Scenario Timeline comparing all five branches side by side;
   - capital gains tax on the bitcoin and the shares you sell, including shares a strategy swaps for bitcoin today.
     Pay is take-home pay;
-  - borrowing against your bitcoin instead of selling it: interest, a borrowing cap, and the lender's liquidation level;
+  - borrowing against your bitcoin instead of selling it: interest, a borrowing cap, a margin-call warning band, the lender's liquidation level, and ring-fenced cold-vault collateral (pledging less than 100% isolates an unencumbered reserve that survives untouched even if a drawdown liquidates the loan tranche);
+  - current STRC holdings (`Your STRC today`, entered as market value or share count such as `2500 sh`), with dividends flowing from year zero to cover any paycheck shortfall while working and paying living costs first once free;
+  - one-time cash walls / balloon debt payoffs in a specific target year, live marginal decision-leverage callouts under each key control, `USD` / `CAD` / `EUR` display currency conversion, and a one-click `Hide amounts` privacy blur for sharing screenshots;
   - a four-year cycle on the one path the chart draws: a high in bitcoin's own high years (2029, 2033 and so on),
     then a fall the next year, each fall 15% smaller than the last (a loan pushed past the lender's level is
     liquidated);

@@ -1,9 +1,11 @@
-// The Sovereignty simulator on the page: controls, Quantum Scenario Timeline, results, and the "Your sunrise" scene.
+// The Sovereignty simulator on the page: controls, Quantum Scenario Timeline, results, marginal leverage callouts, and the "Your sunrise" scene.
 import * as M from './model.js';
 import { createSunrise } from './scene.js';
 
 const Y0 = Math.min(2040, Math.max(2026, new Date().getFullYear())), YEND = 2050, PATHS_N = 1000, SMAX = YEND - 1, H45 = M.B24.horizon, SOON = Y0 + 10;
 const FALLBACK_PRICE = 45000;
+const SYM = { USD: '$', CAD: 'CA$', EUR: '€' };
+const DEFAULT_FX = { USD: 1, CAD: 1.435, EUR: 0.95 };
 const $ = (id) => document.getElementById(id);
 
 const CASES = {
@@ -17,44 +19,87 @@ const QT_ORDER = ['bull', 'base', 'bear', 'flat', 'broken'];
 const PATHS = { sell: 'Selling bitcoin', borrow: 'Borrowing against it', strc: 'Swapping some for STRC' };
 
 const savedPx = (() => { try { const v = +sessionStorage.getItem('sim_btc_usd'); return v > 0 ? v : null; } catch { return null; } })();
+const savedFx = (() => {
+  try {
+    const j = JSON.parse(sessionStorage.getItem('sim_fx_usd') || 'null');
+    if (j && j.CAD > 0 && j.EUR > 0) return { USD: 1, CAD: +j.CAD, EUR: +j.EUR };
+  } catch {}
+  return { ...DEFAULT_FX };
+})();
+
 const state = {
   model: 'b24', caseKey: 'base', strat: 2, path: 'sell', saveOverride: null, strcOverride: null,
   price: savedPx || FALLBACK_PRICE, priceSource: savedPx ? 'live' : 'fallback', live: savedPx ? 'ok' : 'pending',
-  stack: 3, basis: 30000, cgt: 0.25, asm: M.defaultAssumptions(), hoverYear: null,
+  cur: 'USD', fxRates: savedFx, privacy: false,
+  stack: 3, strcNow: 0, basis: 30000, cgt: 0.25, asm: M.defaultAssumptions(), hoverYear: null,
 };
 
-const el = { assets: $('sAssets'), earn: $('sEarn'), save: $('sSave'), spend: $('sSpend'), inf: $('sInf'), vol: $('sVol'),
-  rate: $('sRate'), ltv: $('sLtv'), liq: $('sLiq'), share: $('sShare'), div: $('sDiv'), strcSave: $('sStrcSave') };
+const fx = () => state.fxRates[state.cur] || 1;
+const sym = () => SYM[state.cur] || '$';
+
+const el = {
+  assets: $('sAssets'), earn: $('sEarn'), save: $('sSave'), spend: $('sSpend'),
+  wallAmt: $('sWallAmt'), wallYear: $('sWallYear'), inf: $('sInf'), vol: $('sVol'),
+  pledge: $('sPledge'), rate: $('sRate'), ltv: $('sLtv'), margin: $('sMargin'), liq: $('sLiq'),
+  share: $('sShare'), div: $('sDiv'), strcSave: $('sStrcSave'),
+};
 const btcFrom = (v) => (v <= 0 ? 0 : 0.1 * Math.pow(21000, v / 1000));
 const btcTo = (b) => (b <= 0 ? 0 : Math.min(1000, Math.max(1, 1000 * Math.log(b / 0.1) / Math.log(21000))));
+const strcFrom = (v) => (v <= 0 ? 0 : 5000 * Math.pow(2000, v / 1000));
+const strcTo = (u) => (u <= 0 ? 0 : Math.min(1000, Math.max(1, 1000 * Math.log(u / 5000) / Math.log(2000))));
 const assetsFrom = (v) => (v <= 0 ? 0 : 1e4 * Math.pow(10, 4 * v / 1000));
 const earnFrom = (v) => (v <= 0 ? 0 : 2e4 * Math.pow(10, 2 * v / 1000));
 const spendFrom = (v) => 30000 * Math.pow(10, 1.5229 * v / 1000);
+const wallFrom = (v) => (v <= 0 ? 0 : 10000 * Math.pow(500, v / 1000));
 const basisFrom = (v) => (v <= 0 ? 0 : 100 * Math.pow(10, 4 * v / 1000));
 const basisTo = (b) => (b <= 0 ? 0 : Math.min(1000, Math.max(1, 250 * Math.log10(b / 100))));
 const nice = (v) => { if (v <= 0) return 0; const f = Math.pow(10, Math.floor(Math.log10(v)) - 1); return Math.round(v / f) * f; };
 
 const parse = (s, moneyOk) => {
-  const m = s.trim().toLowerCase().replace(/[$,%\s]/g, '').match(/^(\d+(?:\.\d*)?|\.\d+)([kmb]?)$/);
+  const cleaned = s.trim().toLowerCase().replace(/ca\$|cad|usd|eur|[€$,%\s]/g, '');
+  const m = cleaned.match(/^(\d+(?:\.\d*)?|\.\d+)([kmb]?)$/);
   if (!m || (m[2] && !moneyOk)) return NaN;
   const v = parseFloat(m[1]) * { '': 1, k: 1e3, m: 1e6, b: 1e9 }[m[2]];
   return v < 1e13 ? v : NaN;
 };
+const parseMoneyUsd = (s) => {
+  const local = parse(s, true);
+  return isFinite(local) ? local / fx() : NaN;
+};
+const parseStrcUsd = (s) => {
+  const shMatch = s.trim().toLowerCase().replace(/[,\s]/g, '').match(/^(\d+(?:\.\d*)?|\.\d+)([kmb]?)(?:sh|shr|share|shares)$/);
+  if (shMatch) {
+    const shares = parseFloat(shMatch[1]) * { '': 1, k: 1e3, m: 1e6, b: 1e9 }[shMatch[2]];
+    return shares >= 0 && shares < 1e10 ? shares * 100 * M.strcFactor0(state.price, true) : NaN;
+  }
+  return parseMoneyUsd(s);
+};
 
 function money(v) {
+  if (!isFinite(v)) return '—';
   if (v < 0) return '−' + money(-v);
-  if (v >= 1e9) return '$' + (v / 1e9).toFixed(v >= 1e10 ? 0 : 1) + 'B';
-  if (v >= 1e6) return '$' + (v / 1e6).toFixed(v >= 1e7 ? 0 : 1) + 'M';
-  if (v >= 1e3) return '$' + Math.round(v / 1e3) + 'K';
-  return '$' + Math.round(v);
+  const x = v * fx(), s = sym();
+  if (x >= 1e9) return s + (x / 1e9).toFixed(x >= 1e10 ? 0 : 1) + 'B';
+  if (x >= 1e6) return s + (x / 1e6).toFixed(x >= 1e7 ? 0 : 1) + 'M';
+  if (x >= 1e3) return s + Math.round(x / 1e3) + 'K';
+  return s + Math.round(x);
+}
+function moneyMo(v) {
+  if (!isFinite(v)) return '—';
+  if (v < 0) return '−' + moneyMo(-v);
+  const x = v * fx(), s = sym();
+  if (x >= 1e6) return s + (x / 1e6).toFixed(x >= 1e7 ? 0 : 2) + 'M';
+  if (x >= 1e4) return s + (x / 1e3).toFixed(x >= 1e5 ? 0 : 1) + 'K';
+  return s + Math.round(x).toLocaleString('en-US');
 }
 function big(v) {
   if (!isFinite(v)) return '—';
-  const neg = v < 0; let a = Math.abs(v);
+  const neg = v < 0, s = sym();
+  let a = Math.abs(v) * fx();
   if (a > 0) { const f = Math.pow(10, Math.floor(Math.log10(a)) - 2); a = Math.round(a / f) * f; }
   const u = a >= 1e12 ? [1e12, 'T'] : a >= 1e9 ? [1e9, 'B'] : a >= 1e6 ? [1e6, 'M'] : a >= 1e3 ? [1e3, 'K'] : [1, ''];
   const x = a / u[0];
-  return (neg ? '−$' : '$') + String(+x.toFixed(x >= 100 ? 0 : x >= 10 ? 1 : 2)) + u[1];
+  return (neg ? '−' + s : s) + String(+x.toFixed(x >= 100 ? 0 : x >= 10 ? 1 : 2)) + u[1];
 }
 const pct = (x) => { const p = x * 100; return String(+p.toFixed(Math.abs(p) >= 10 ? 1 : 2)) + '%'; };
 const num = (x, d) => String(+(x * 100).toFixed(d));
@@ -65,14 +110,23 @@ const swing = () => +el.vol.value / 100;
 
 function paramsFor(i, path = state.path, endYear = YEND) {
   const st = M.STRATEGIES[i], a = state.asm;
+  const wAmt = nice(wallFrom(+el.wallAmt.value));
   return {
-    startYear: Y0, endYear, stack: state.stack, assets: assetsFrom(+el.assets.value), earnings: earnFrom(+el.earn.value),
-    save: state.saveOverride != null ? state.saveOverride : st.save, strcSave: state.strcOverride != null ? state.strcOverride : (st.strc || 0),
+    startYear: Y0, endYear, stack: state.stack, strcNow: state.strcNow,
+    assets: assetsFrom(+el.assets.value), earnings: earnFrom(+el.earn.value),
+    save: state.saveOverride != null ? state.saveOverride : st.save,
+    strcSave: state.strcOverride != null ? state.strcOverride : (st.strc || 0),
     strategy: st, mix: a.mix, returns: a.returns, tax: a.incomeTax,
     earningsGrowth: a.earningsGrowth, mortgageShare: a.mortgageShare, mortgageRate: a.mortgageRate,
-    spend: spendFrom(+el.spend.value), inflation: +el.inf.value / 100,
+    spend: spendFrom(+el.spend.value),
+    cashWall: wAmt > 0 ? { amount: wAmt, year: +el.wallYear.value } : null,
+    inflation: +el.inf.value / 100,
     basis: state.basis, cgt: state.cgt, eqGain: a.eqGain, eqVol: a.eqVol, strcStress: true, path,
-    borrow: { rate: +el.rate.value / 100, rateEnd: a.mortgageRate, rateYear: YEND, maxLtv: +el.ltv.value / 100, liqLtv: +el.liq.value / 100 },
+    borrow: {
+      rate: +el.rate.value / 100, rateEnd: a.mortgageRate, rateYear: YEND,
+      maxLtv: +el.ltv.value / 100, marginLtv: +el.margin.value / 100, liqLtv: +el.liq.value / 100,
+      pledge: +el.pledge.value / 100,
+    },
     strc: { share: +el.share.value / 100, rate: +el.div.value / 100, rateEnd: a.mortgageRate, rateYear: YEND, roc: $('sRoc').checked },
     ease: a.ease, workGap: true,
   };
@@ -142,17 +196,27 @@ function syncStrategy() {
   }
 }
 
-const px = $('simPx'), btcIn = $('oBtc'), basisIn = $('oBasis'), cgtIn = $('oCgt');
+const px = $('simPx'), btcIn = $('oBtc'), strcIn = $('oStrcNow'), basisIn = $('oBasis'), cgtIn = $('oCgt');
 function showBtc() { btcIn.value = (+state.stack.toPrecision(6)).toLocaleString('en-US', { maximumFractionDigits: 8 }) + ' BTC'; fit(btcIn); }
-function showPrice() { px.value = '$' + state.price.toLocaleString('en-US', { maximumFractionDigits: state.price < 100 ? 2 : 0 }); fit(px); }
-function showBasis() { basisIn.value = '$' + Math.round(state.basis).toLocaleString('en-US'); fit(basisIn); }
+function showStrcNow() {
+  const local = Math.round(state.strcNow * fx());
+  strcIn.value = local <= 0 ? sym() + '0' : sym() + local.toLocaleString('en-US');
+  fit(strcIn);
+}
+function showPrice() {
+  const local = state.price * fx();
+  px.value = sym() + local.toLocaleString('en-US', { maximumFractionDigits: local < 100 ? 2 : 0 });
+  fit(px);
+}
+function showBasis() { basisIn.value = sym() + Math.round(state.basis * fx()).toLocaleString('en-US'); fit(basisIn); }
 function showCgt() { cgtIn.value = String(+(state.cgt * 100).toFixed(2)) + '%'; fit(cgtIn); }
 function priceHint(bad) {
   const h = $('pxHint');
-  h.textContent = bad ? 'Enter a price above $0, e.g. 45000 or 45k.'
-    : state.priceSource === 'live' ? 'Live market price. Every branch starts here; edit anytime.'
-      : state.priceSource === 'user' ? 'Custom starting price across all branches.'
-        : state.live === 'pending' ? 'Fetching live price… using fallback until connected.' : 'Offline fallback price; type any price to override.';
+  const fxNote = state.cur !== 'USD' ? ` (${state.cur} @ ${fx().toFixed(3)}/USD)` : '';
+  h.textContent = bad ? `Enter a price above ${sym()}0, e.g. 45000 or 45k.`
+    : state.priceSource === 'live' ? `Live market price${fxNote}. Every branch starts here; edit anytime.`
+      : state.priceSource === 'user' ? `Custom starting price across all branches${fxNote}.`
+        : state.live === 'pending' ? 'Fetching live price… using fallback until connected.' : `Offline fallback price${fxNote}; type any price to override.`;
 }
 function caseSubLabel(k) {
   const c = state.asm.cases[k], cs = CASES[k], power = state.model === 'power';
@@ -166,7 +230,7 @@ function syncCases() {
   const c = currentCase(), name = CASES[state.caseKey].name;
   $('caseHint').textContent = state.caseKey === 'broken'
     ? `Broken: bitcoin drops 90% by ${Y0 + M.LOSING.broken.over} and stays there (unmitigated cryptographic signature failure).`
-    : state.caseKey === 'flat' ? 'Flat: bitcoin stays at today\'s dollar price while living costs inflate.'
+    : state.caseKey === 'flat' ? 'Flat: bitcoin stays at today\'s price while living costs inflate.'
       : power ? `Power-law trend (today is ${Math.round(gap * 100)}% of trend). ` + { bear: 'Bear: ratio halves by 2035.', base: 'Base: ratio holds steady.', bull: 'Bull: closes back to full trend by 2035.' }[state.caseKey]
         : `${name}: ${pct(M.arrFor(c, Y0 + 1))} growth in ${Y0 + 1}, stepping down ${num(c.red, 2)} pts/yr to a ${pct(c.floor)} floor through 2045.`;
   $('asmCase').textContent = name;
@@ -174,6 +238,16 @@ function syncCases() {
 function syncPath() {
   press('#simPaths', (b) => b.dataset.path === state.path);
   for (const k in PATHS) $('panel-' + k).hidden = k !== state.path;
+}
+function syncCurrency() {
+  press('#simCur', (b) => b.dataset.cur === state.cur);
+  showPrice(); showStrcNow(); showBasis(); priceHint();
+}
+function syncPrivacy() {
+  $('sim').classList.toggle('privacy-mode', state.privacy);
+  const btn = $('btnPrivacy');
+  btn.setAttribute('aria-pressed', String(state.privacy));
+  btn.textContent = state.privacy ? 'Amounts hidden' : 'Hide amounts';
 }
 
 const ASM = [
@@ -248,7 +322,7 @@ function renderQuantumTimeline(bundle) {
   for (let e = logMin; e <= logMax; e++) {
     const y = yOf(Math.pow(10, e)).toFixed(1), lbl = money(Math.pow(10, e));
     gridHtml += `<line class="${e === logMin ? 'qt-grid-axis' : 'qt-grid-line'}" x1="${QT_X0}" x2="${QT_X1}" y1="${y}" y2="${y}"/>`
-      + `<text class="qt-tick" x="${QT_X0 - 8}" y="${+y + 3.5}" text-anchor="end">${lbl}</text>`;
+      + `<text class="qt-tick qt-ytick" x="${QT_X0 - 8}" y="${+y + 3.5}" text-anchor="end">${lbl}</text>`;
   }
   for (let yr = Y0; yr <= YEND; yr += 4) {
     const x = xOf(yr - Y0).toFixed(1);
@@ -277,7 +351,7 @@ function renderQuantumTimeline(bundle) {
   // Right-edge label vertical collision relaxation
   const tags = QT_ORDER.map((k) => {
     const b = branches[k], endV = b.fan.p50[T];
-    return { k, y: yOf(endV), text: `${b.name} ${big(endV)}`, color: b.color };
+    return { k, y: yOf(endV), color: b.color };
   }).sort((a, b) => a.y - b.y);
   for (let pass = 0; pass < 6; pass++) {
     for (let i = 1; i < tags.length; i++) {
@@ -302,7 +376,7 @@ function renderQuantumTimeline(bundle) {
     const op = isAct ? 1 : 0.56, sw = isAct ? 2.8 : 1.75;
     branchHtml += `<path class="qt-branch" data-qcase="${k}" d="${d}" stroke="${b.color}" stroke-width="${sw}" stroke-opacity="${op}"${isAct ? ' filter="url(#qtGlow)"' : ''}/>`
       + `<path class="qt-branch-hit" data-qcase="${k}" d="${d}"/>`
-      + `<text class="qt-tag" data-qcase="${k}" x="${QT_X1 + 8}" y="${(tagY[k] + 3.5).toFixed(1)}" fill="${b.color}" fill-opacity="${isAct ? 1 : 0.78}">${b.name} · ${big(b.fan.p50[T])}</text>`;
+      + `<text class="qt-tag" data-qcase="${k}" x="${QT_X1 + 8}" y="${(tagY[k] + 3.5).toFixed(1)}" fill="${b.color}" fill-opacity="${isAct ? 1 : 0.78}">${b.name} · <tspan class="qt-priv">${big(b.fan.p50[T])}</tspan></text>`;
 
     // 50/50 median marker (if distinct from 9-in-10)
     if (b.odds.half != null && b.odds.half !== b.odds.nine) {
@@ -334,7 +408,7 @@ function renderQuantumTimeline(bundle) {
       + `<span class="qt-c-top"><span class="qt-c-name"><i class="qt-dot"></i>${b.name}</span><span class="qt-c-sub">${b.sub}</span></span>`
       + `<span class="qt-c-yr${b.odds.nine == null ? ' none' : ''}">${yrStr}</span>`
       + `<span class="qt-c-meta"><span>50/50: ${halfStr}</span><span>${reachPct}% pass</span></span>`
-      + `<span class="qt-c-meta"><span>2045 net</span><span>${big(b.fan.p50[i45])}</span></span>`
+      + `<span class="qt-c-meta"><span>2045 net</span><span class="qt-c-net">${big(b.fan.p50[i45])}</span></span>`
       + `<span class="qt-bar"><i style="width:${reachPct}%"></i></span>`
       + `</button>`;
   }
@@ -360,7 +434,7 @@ function updateQtCursor(yr) {
   for (const k of QT_ORDER) {
     const b = branches[k], v = b.fan.p50[idx], y = yOf(v).toFixed(1);
     dots += `<circle cx="${x}" cy="${y}" r="3.6" fill="${b.color}" stroke="#060504" stroke-width="1.2"/>`;
-    parts.push(`<span style="color:${b.color}">${b.name} ${big(v)}</span>`);
+    parts.push(`<span style="color:${b.color}">${b.name} <span class="qt-priv">${big(v)}</span></span>`);
   }
   $('qtCursorDots').innerHTML = dots;
   ro.innerHTML = `<b>${yr}</b> · ` + parts.join(' · ');
@@ -370,6 +444,157 @@ function selectCase(k) {
   if (!CASES[k] || state.caseKey === k) return;
   state.caseKey = k;
   syncCases(); syncAssumptions(); priceHint(); update();
+}
+
+// ---------------- Live Marginal Decision-Leverage Callouts ----------------
+function setHtml(id, html) { const n = $(id); if (n && n.innerHTML !== html) n.innerHTML = html; }
+function netEndBtc(rows) { const e = rows[rows.length - 1]; return Math.max(0, e.btc - (e.loan > 0 ? e.loan / e.price : 0)); }
+
+function renderLeverage(p, pp, paths, q, r, s, o) {
+  const endNow = netEndBtc(o), stopRef = s ?? Y0;
+
+  // 1. Your bitcoin: marginal BTC addition leverage
+  const dBtc = state.stack < 1 ? 0.25 : state.stack < 10 ? 1 : state.stack < 50 ? 2 : 5;
+  const pBtc = { ...p, stack: state.stack + dBtc };
+  const qBtc = M.odds(pBtc, paths, SMAX);
+  const rBtc = M.simulate(pBtc, pp.price, stopRef);
+  const extraBtcEnd = Math.max(0, netEndBtc(rBtc.rows) - endNow);
+  let btcHtml;
+  if (s === Y0) {
+    btcHtml = `Already 9-in-10 free today — <b>+${dBtc} BTC</b> adds <b>+${btcFmt(extraBtcEnd)}</b> to your ${YEND} reserve.`;
+  } else if (s == null && qBtc.nine != null) {
+    btcHtml = `<b>+${dBtc} BTC</b> unlocks 9-in-10 freedom in <b>${yearWord(qBtc.nine)}</b>, or adds <b>+${btcFmt(extraBtcEnd)}</b> by ${YEND}.`;
+  } else if (s != null && qBtc.nine != null && qBtc.nine < s) {
+    const g = s - qBtc.nine;
+    btcHtml = `<b>+${dBtc} BTC</b> moves 9-in-10 freedom up <b>${g} yr${g > 1 ? 's' : ''}</b> (${s} → <b>${yearWord(qBtc.nine)}</b>), or adds <b>+${btcFmt(extraBtcEnd)}</b> by ${YEND}.`;
+  } else if (q.half == null && qBtc.half != null) {
+    btcHtml = `<b>+${dBtc} BTC</b> unlocks median (50/50) freedom in <b>${yearWord(qBtc.half)}</b> (${Math.round(qBtc.reach * 100)}% pass by ${SMAX}).`;
+  } else if (q.half != null && qBtc.half != null && qBtc.half < q.half) {
+    const g = q.half - qBtc.half;
+    btcHtml = `<b>+${dBtc} BTC</b> moves median freedom up <b>${g} yr${g > 1 ? 's' : ''}</b> (${q.half} → <b>${yearWord(qBtc.half)}</b>; ${Math.round(qBtc.reach * 100)}% pass).`;
+  } else {
+    btcHtml = `<b>+${dBtc} BTC</b> raises ${SMAX} pass odds from ${Math.round(q.reach * 100)}% to <b>${Math.round(qBtc.reach * 100)}%</b> (+${btcFmt(extraBtcEnd)} by ${YEND}).`;
+  }
+  setHtml('btcLeverage', btcHtml);
+
+  // 2. Your STRC today: live dividend cashflow, burn coverage & freedom shift
+  const f0 = M.strcFactor0(state.price, true), pays0 = state.price >= M.STRC_RULE.cover;
+  const divStated = p.strc.rate, taxMult = p.strc.roc ? 1 : (1 - p.tax);
+  const effYield = pays0 ? (divStated / f0) * taxMult : 0;
+  const yldStr = String(+(effYield * 100).toFixed(2)) + '%';
+  let strcHtml;
+  if (!pays0) {
+    strcHtml = `<b class="bad">STRC dividends paused below ${money(M.STRC_RULE.cover)} BTC</b> (Strategy preferred collateral coverage floor).`;
+  } else if (state.strcNow > 0) {
+    const annDiv = state.strcNow * effYield, moDiv = annDiv / 12;
+    const sharesNow = Math.round((state.strcNow / f0) / 100);
+    const coverRatio = p.spend > 0 ? annDiv / p.spend : 1, coverPct = Math.round(coverRatio * 100);
+    const qZero = M.odds({ ...p, strcNow: 0 }, paths, SMAX);
+    let shift = '';
+    if (s != null && qZero.nine == null) shift = ` · unlocks 9-in-10 freedom in <b class="s">${yearWord(s)}</b>`;
+    else if (s != null && qZero.nine != null && s < qZero.nine) {
+      const d = qZero.nine - s;
+      shift = ` · moves freedom up <b class="s">${d} yr${d > 1 ? 's' : ''}</b> (${qZero.nine} → <b class="s">${yearWord(s)}</b>)`;
+    }
+    const tail = coverRatio < 1 && effYield > 0
+      ? ` (<span class="priv-v">${money(p.spend / effYield - state.strcNow)}</span> more covers 100% today)`
+      : ' — <b class="ok">100%+ of today\'s costs covered from dividends alone</b>';
+    strcHtml = `Pays <b class="s priv-v">${moneyMo(annDiv)}/yr</b> (<b class="s priv-v">${moneyMo(moDiv)}/mo</b> net at ${yldStr} yield · <span class="priv-v">${sharesNow.toLocaleString('en-US')} sh</span>), covering <b class="s">${coverPct}%</b> of living costs${shift}${tail}.`;
+  } else {
+    const fullCover = effYield > 0 ? p.spend / effYield : 0;
+    const fullShares = Math.ceil((fullCover / f0) / 100);
+    const shPx = sym() + Math.round(100 * f0 * fx()).toLocaleString('en-US');
+    strcHtml = `At ${shPx}/sh (${pct(divStated)} on $100 par = <b class="s">${yldStr}</b> cash yield), <b class="s priv-v">${money(fullCover)}</b> in STRC (<span class="priv-v">${fullShares.toLocaleString('en-US')} sh</span>) pays <b class="s priv-v">${moneyMo(p.spend / 12)}/mo</b> — 100% of today's costs with 0 BTC sold. Type amount or <b class="s">2500 sh</b>.`;
+  }
+  setHtml('strcNowHint', strcHtml);
+
+  // 3. How much you save: marginal +10% savings rate leverage
+  let saveHtml = '';
+  if (p.earnings > 0 && s !== Y0) {
+    const dSave = p.save <= 0.70 ? 0.10 : 0.80 - p.save;
+    if (dSave >= 0.03) {
+      const pSave = { ...p, save: +(p.save + dSave).toFixed(4) };
+      const qSave = M.odds(pSave, paths, SMAX);
+      const extraMo = (p.earnings * dSave) / 12, pts = Math.round(dSave * 100);
+      if (s == null && qSave.nine != null) {
+        saveHtml = `Saving <b>+${pts}%</b> (<span class="priv-v">+${moneyMo(extraMo)}/mo</span>) unlocks 9-in-10 freedom in <b>${yearWord(qSave.nine)}</b>.`;
+      } else if (s != null && qSave.nine != null && qSave.nine < s) {
+        const d = s - qSave.nine;
+        saveHtml = `Saving <b>+${pts}%</b> (<span class="priv-v">+${moneyMo(extraMo)}/mo</span>) moves 9-in-10 freedom up <b>${d} yr${d > 1 ? 's' : ''}</b> (${s} → <b>${yearWord(qSave.nine)}</b>).`;
+      } else if (q.half != null && qSave.half != null && qSave.half < q.half) {
+        const d = q.half - qSave.half;
+        saveHtml = `Saving <b>+${pts}%</b> (<span class="priv-v">+${moneyMo(extraMo)}/mo</span>) moves median freedom up <b>${d} yr${d > 1 ? 's' : ''}</b> (${q.half} → <b>${yearWord(qSave.half)}</b>).`;
+      } else {
+        const rSave = M.simulate(pSave, pp.price, stopRef);
+        const dB = Math.max(0, netEndBtc(rSave.rows) - endNow);
+        saveHtml = `Saving <b>+${pts}%</b> (<span class="priv-v">+${moneyMo(extraMo)}/mo</span>) stacks <b>+${btcFmt(dB)}</b> more by ${YEND}.`;
+      }
+    }
+  }
+  setHtml('saveLeverage', saveHtml);
+
+  // 4. What your life costs per year: live burn-cut leverage
+  const localMo = (p.spend * fx()) / 12;
+  const cutLocalMo = localMo >= 25000 ? 5000 : localMo >= 12000 ? 2000 : localMo >= 4500 ? 1000 : 500;
+  const cutUsdYr = Math.min(p.spend * 0.4, (cutLocalMo * 12) / fx());
+  const pCut = { ...p, spend: Math.max(6000, p.spend - cutUsdYr) };
+  const qCut = M.odds(pCut, paths, SMAX);
+  const rCut = M.simulate(pCut, pp.price, stopRef);
+  const savedBtc = Math.max(0, netEndBtc(rCut.rows) - endNow);
+  const cutLbl = sym() + cutLocalMo.toLocaleString('en-US') + '/mo';
+  let spendHtml;
+  if (s == null && qCut.nine != null) {
+    spendHtml = `Cutting <b>${cutLbl}</b> unlocks 9-in-10 freedom in <b>${yearWord(qCut.nine)}</b>, or preserves <b>+${btcFmt(savedBtc)}</b> by ${YEND}.`;
+  } else if (s != null && qCut.nine != null && qCut.nine < s) {
+    const d = s - qCut.nine;
+    spendHtml = `Cutting <b>${cutLbl}</b> moves your 9-in-10 freedom year up <b>${d} yr${d > 1 ? 's' : ''}</b> (${s} → <b>${yearWord(qCut.nine)}</b>), or preserves <b>+${btcFmt(savedBtc)}</b> by ${YEND}.`;
+  } else if (s === Y0) {
+    spendHtml = `Already 9-in-10 free today — cutting <b>${cutLbl}</b> preserves <b>+${btcFmt(savedBtc)}</b> more bitcoin through ${YEND}.`;
+  } else if (q.half != null && qCut.half != null && qCut.half < q.half) {
+    const d = q.half - qCut.half;
+    spendHtml = `Cutting <b>${cutLbl}</b> moves median freedom up <b>${d} yr${d > 1 ? 's' : ''}</b> (${q.half} → <b>${yearWord(qCut.half)}</b>) and preserves <b>+${btcFmt(savedBtc)}</b> by ${YEND}.`;
+  } else {
+    spendHtml = `Cutting <b>${cutLbl}</b> lifts ${SMAX} pass odds from ${Math.round(q.reach * 100)}% to <b>${Math.round(qCut.reach * 100)}%</b> (+${btcFmt(savedBtc)} by ${YEND}).`;
+  }
+  setHtml('spendLeverage', spendHtml);
+
+  // 5. One-time cash wall / debt payoff impact
+  if (!p.cashWall) {
+    say('wallSummary', 'None');
+    setHtml('wallHint', 'Stress-test a balloon mortgage/VTB maturity, tax settlement or major purchase in a specific year.');
+  } else {
+    const { amount, year } = p.cashWall;
+    say('wallSummary', `${money(amount)} in ${year}`);
+    const pNo = { ...p, cashWall: null };
+    const qNo = M.odds(pNo, paths, SMAX);
+    const rNo = M.simulate(pNo, pp.price, stopRef);
+    const costBtc = Math.max(0, netEndBtc(rNo.rows) - endNow);
+    let wallHtml;
+    if (qNo.nine != null && s == null) {
+      wallHtml = `<b class="g priv-v">${money(amount)}</b> due in <b class="g">${year}</b> pushes 9-in-10 freedom past ${SMAX} (was <b class="g">${yearWord(qNo.nine)}</b> without it).`;
+    } else if (qNo.nine != null && s != null && s > qNo.nine) {
+      const d = s - qNo.nine;
+      wallHtml = `<b class="g priv-v">${money(amount)}</b> due in <b class="g">${year}</b> delays 9-in-10 freedom by <b class="bad">${d} yr${d > 1 ? 's' : ''}</b> (${yearWord(qNo.nine)} → <b class="g">${s}</b>), or draws <b class="g">${btcFmt(costBtc)}</b> by ${YEND}.`;
+    } else {
+      wallHtml = `<b class="g priv-v">${money(amount)}</b> due in <b class="g">${year}</b> is absorbed without delaying your freedom year, drawing <b class="g">${btcFmt(costBtc)}</b> across the timeline.`;
+    }
+    setHtml('wallHint', wallHtml);
+  }
+
+  // 6. OG Mode -> Borrow: Ring-fenced cold-vault collateral readout
+  if (state.path === 'borrow') {
+    let plHtml;
+    if (p.borrow.pledge >= 1) {
+      plHtml = `<b>100% pledged</b> — maximum borrowing line, <b>0 BTC</b> ring-fenced. Slide below 100% to isolate unencumbered cold-vault BTC that survives even a total loan liquidation.`;
+    } else {
+      const plPct = Math.round(p.borrow.pledge * 100), vPct = 100 - plPct;
+      const refIdx = s != null ? s - Y0 : 0;
+      const vaultAt = o[refIdx].vaultBtc, vaultEnd = o[YEND - Y0].vaultBtc;
+      plHtml = `<b>${plPct}% pledged</b> · <b class="ok">${vPct}% ring-fenced</b> (<span class="priv-v">${btcFmt(vaultAt)}</span> in unencumbered cold vault; <span class="priv-v">${btcFmt(vaultEnd)}</span> intact in ${YEND})`
+        + (r.trancheLiqYear != null ? ` — <b class="g">pledged tranche stopped out in ${r.trancheLiqYear}, cold vault kept you solvent</b>.` : '.');
+    }
+    setHtml('pledgeHint', plHtml);
+  }
 }
 
 // ---------------- BTC Stack Chart & Year-by-Year Table ----------------
@@ -407,45 +632,54 @@ function chart(rows, s, runOut, liquidated) {
 
 const coins = (b) => { const a = Math.abs(b); return a < 0.0005 ? '0' : a >= 100 ? b.toFixed(1) : a >= 1 ? b.toFixed(2) : b.toFixed(3); };
 function mathTable(rows, s, runOut) {
-  const held = rows.some((q) => q.strc > 0), early = s != null && rows.some((q) => q.strc > 0 && q.y < s);
+  const held = rows.some((q) => q.strc > 0 || q.income > 0), early = s != null && rows.some((q) => (q.strc > 0 || q.income > 0) && q.y < s);
   let prevTax = 0, html = '';
   for (const q of rows) {
     const flow = q.bought - q.sold, tax = q.taxBtc - prevTax, left = Math.max(0, q.btc - (q.loan > 0 ? q.loan / q.price : 0));
     prevTax = q.taxBtc;
     const work = s != null && q.y < s, tag = q.y === s ? ' free' : q.y === runOut ? ' runs out' : work ? ' working' : '';
     const cls = q.y === s ? 'free' : q.y === runOut ? 'out' : work ? 'work' : '';
-    html += `<tr${cls ? ` class="${cls}"` : ''}><td>${q.y}<small>${tag}</small></td><td>${big(q.price)}</td><td>${big(q.spend)}</td>`
-      + `<td>${flow > 0 ? '+' : flow < 0 ? '−' : ''}${coins(Math.abs(flow))}</td><td>${coins(tax)}</td>`
-      + (state.path === 'borrow' ? `<td>${q.loan > 0 ? big(q.loan) + ' · ' + Math.round(Math.min(q.ltv, 9.99) * 100) + '%' : '—'}</td>` : '')
-      + (held ? `<td>${q.income > 0 ? big(q.income) : '—'}</td>` : '')
-      + `<td>${coins(left)}</td></tr>`;
+    html += `<tr${cls ? ` class="${cls}"` : ''}><td>${q.y}<small>${tag}</small></td><td>${big(q.price)}</td><td class="m-priv">${big(q.spend)}</td>`
+      + `<td class="m-priv">${flow > 0 ? '+' : flow < 0 ? '−' : ''}${coins(Math.abs(flow))}</td><td class="m-priv">${coins(tax)}</td>`
+      + (state.path === 'borrow' ? `<td class="m-priv">${q.loan > 0 ? big(q.loan) + ' · ' + Math.round(Math.min(q.ltv, 9.99) * 100) + '%' : '—'}</td>` : '')
+      + (held ? `<td class="m-priv">${q.income > 0 ? big(q.income) : '—'}</td>` : '')
+      + `<td class="m-priv">${coins(left)}</td></tr>`;
   }
   $('mathRows').innerHTML = html;
   $('thLoan').hidden = state.path !== 'borrow';
   $('thDiv').hidden = !held;
   const note = {
     sell: 'Bitcoin sold covers what shares, bonds and cash cannot, plus capital gains tax.',
-    borrow: 'Bitcoin left is net of your loan; sales occur only when the loan reaches your LTV cap.',
+    borrow: 'Bitcoin left is net of your loan (including any ring-fenced cold-vault reserve); sales occur only when the loan reaches your LTV cap.',
     strc: 'In your freedom year, bitcoin sold includes the share swapped into STRC.',
   }[state.path]
-    + (early ? ' While working, STRC dividends reinvest into STRC.' : '')
+    + (early ? ' While working, STRC dividends cover any pay gap first and reinvest the surplus.' : '')
     + (held ? ' Once free, STRC dividends cover living costs first.' : '');
   const lead = s == null ? `Not free by ${SMAX}; table shows stopping work today.` : 'Grey rows are working years before your freedom year.';
-  $('mathNote').textContent = `${lead} Nominal dollars of each year; costs and post-${state.asm.ease.after} growth ease toward ${pct(state.asm.ease.floor)}. ${note}`;
+  $('mathNote').textContent = `${lead} Nominal ${state.cur} of each year; costs and post-${state.asm.ease.after} growth ease toward ${pct(state.asm.ease.floor)}. ${note}`;
 }
 
-const RED = ['oLtv', 'oLiq', 'oRate', 'oDiv', 'rA', 'rB'];
+const RED = ['oLtv', 'oMargin', 'oLiq', 'oRate', 'oDiv', 'rA', 'rB'];
 const soldFree = (o, s) => o.reduce((t, q) => t + (q.y >= (s ?? Y0) ? q.sold : 0), 0);
 
 function warnings(p, pp, r, s, o) {
   const red = new Set(), why = [], start = o[0].btc, borrowing = state.path === 'borrow';
   if (borrowing) {
-    const cap = p.borrow.maxLtv, liq = p.borrow.liqLtv, room = 1 - cap / liq;
+    const cap = p.borrow.maxLtv, mar = p.borrow.marginLtv, liq = p.borrow.liqLtv, room = 1 - cap / liq;
     if (cap >= liq) { red.add('oLtv'); red.add('oLiq'); why.push('Your borrowing cap is at or above the liquidation threshold.'); }
-    else if (room < 0.77) { red.add('oLtv'); why.push(`At your cap, the loan survives up to a ${Math.floor(room * 100)}% price drop (2021–2022 fell 77%).`); }
+    else if (room < 0.77) { red.add('oLtv'); why.push(`At your cap, the pledged loan tranche survives up to a ${Math.floor(room * 100)}% price drop (2021–2022 fell 77%).`); }
+    if (mar >= liq) { red.add('oMargin'); why.push(`Margin-call warning (${pct(mar)}) is set at or above liquidation (${pct(liq)}).`); }
+    else if (cap >= mar) { red.add('oLtv'); red.add('oMargin'); why.push(`Your borrowing cap (${pct(cap)}) sits inside your ${pct(mar)} margin-call warning band.`); }
+    else if (r.peakLtv >= mar && r.trancheLiqYear == null && r.failReason !== 'liquidated') {
+      red.add('oMargin');
+      why.push(`Peak pledged LTV (${pct(r.peakLtv)}) enters your ${pct(mar)} margin-call warning band.`);
+    }
     if (r.peakLtv > 0 && r.crashMargin < 0.77) {
       red.add('rB');
-      if (!red.has('oLtv')) why.push(`At peak leverage, the loan survives a ${Math.floor(r.crashMargin * 100 + 1e-9)}% drop before liquidation.`);
+      if (!red.has('oLtv')) why.push(`At peak leverage, the pledged loan survives a ${Math.floor(r.crashMargin * 100 + 1e-9)}% drop before liquidation.`);
+    }
+    if (r.trancheLiqYear != null) {
+      why.push(`In ${r.trancheLiqYear}, drawdown liquidates the ${Math.round(p.borrow.pledge * 100)}% pledged tranche at ${pct(liq)} LTV — your ring-fenced cold vault survives and keeps you solvent.`);
     }
     const out = soldFree(o, s);
     if (out > 0.1 * start) { red.add('rA'); why.push(`Capping LTV still sells ${btcFmt(out)} of your bitcoin through ${YEND}.`); }
@@ -460,7 +694,7 @@ function warnings(p, pp, r, s, o) {
     }
     if (s == null && r.failReason === 'liquidated') why.push(`In ${r.failYear}, drawdown pushes LTV past ${pct(liq)} and liquidates the loan.`);
   }
-  const strcUsed = state.path === 'strc' || p.strcSave > 0 || p.strategy.strc > 0;
+  const strcUsed = state.strcNow > 0 || state.path === 'strc' || p.strcSave > 0 || p.strategy.strc > 0;
   if (strcUsed && p.strc.rate > 0.12) { red.add('oDiv'); why.push('Dividend rate exceeds STRC\'s 12% peak rate through December 2026.'); }
   for (const id of RED) $(id).classList.toggle('warn', red.has(id));
   const list = $('simWarn'), html = why.map((t) => `<li>${t}</li>`).join('');
@@ -485,23 +719,31 @@ function labels() {
     + (ex < 1 ? `, ${f1(p.save * (1 - toS) * (1 - ex))}&nbsp;to&nbsp;shares, bonds and cash` : '') : '0% saved.';
   if ($('saveSplit').innerHTML !== split) $('saveSplit').innerHTML = split;
   $('oSpend').textContent = money(p.spend);
+  $('oWallAmt').textContent = p.cashWall ? money(p.cashWall.amount) : 'None';
+  $('oWallYear').textContent = el.wallYear.value;
   $('oInf').textContent = el.inf.value + '%';
+  $('oPledge').textContent = el.pledge.value + '%';
   $('oRate').textContent = el.rate.value + '%';
   $('oLtv').textContent = el.ltv.value + '%';
+  $('oMargin').textContent = el.margin.value + '%';
   $('oLiq').textContent = el.liq.value + '%';
   $('oShare').textContent = el.share.value + '%';
   $('oDiv').textContent = String(+(+el.div.value).toFixed(2)) + '%';
   $('oVol').textContent = +el.vol.value ? el.vol.value + '%' : 'None';
-  [...Object.values(el), $('sBtc'), $('sBasis'), $('sCgt')].forEach(fill);
+  [...Object.values(el), $('sBtc'), $('sStrcNow'), $('sBasis'), $('sCgt')].forEach(fill);
 
   $('sBtc').setAttribute('aria-valuetext', btcFmt(state.stack));
-  for (const [input, out] of [[el.assets, 'oAssets'], [el.earn, 'oEarn'], [el.save, 'oSave'], [el.strcSave, 'oStrcSave'], [el.spend, 'oSpend'], [el.inf, 'oInf'],
-    [el.rate, 'oRate'], [el.ltv, 'oLtv'], [el.liq, 'oLiq'], [el.share, 'oShare'], [el.div, 'oDiv'], [el.vol, 'oVol']]) input.setAttribute('aria-valuetext', $(out).textContent);
-  $('sBasis').setAttribute('aria-valuetext', '$' + Math.round(state.basis).toLocaleString('en-US'));
+  $('sStrcNow').setAttribute('aria-valuetext', state.strcNow ? money(state.strcNow) : 'Nothing');
+  for (const [input, out] of [[el.assets, 'oAssets'], [el.earn, 'oEarn'], [el.save, 'oSave'], [el.strcSave, 'oStrcSave'], [el.spend, 'oSpend'],
+    [el.wallAmt, 'oWallAmt'], [el.wallYear, 'oWallYear'], [el.inf, 'oInf'], [el.pledge, 'oPledge'],
+    [el.rate, 'oRate'], [el.ltv, 'oLtv'], [el.margin, 'oMargin'], [el.liq, 'oLiq'], [el.share, 'oShare'], [el.div, 'oDiv'], [el.vol, 'oVol']]) {
+    input.setAttribute('aria-valuetext', $(out).textContent);
+  }
+  $('sBasis').setAttribute('aria-valuetext', money(state.basis));
   $('sCgt').setAttribute('aria-valuetext', String(+(state.cgt * 100).toFixed(2)) + '%');
   const E = state.asm.ease;
   $('infHint').textContent = `Annual rise in your real living costs through ${E.after}, easing toward ${pct(E.floor)} (${+E.halfLife.toFixed(1)}-yr half-life).`;
-  $('ltvHint').textContent = 'Borrow up to this share of your bitcoin\'s value; above it, sell bitcoin to deleverage back to the cap.';
+  $('ltvHint').textContent = 'Borrow up to this share of your pledged bitcoin\'s value; above it, sell pledged bitcoin to deleverage back to the cap.';
   $('pinPath').textContent = PATHS[state.path];
   $('advNow').textContent = PATHS[state.path];
   $('rateHint').textContent = `Converges linearly to the mortgage rate (${pct(state.asm.mortgageRate)}) by ${YEND} as bitcoin collateral markets mature.`;
@@ -550,22 +792,32 @@ function results() {
   $('rTax').textContent = btcFmt(r.taxBtc);
   $('r2090').textContent = btcFmt(Math.max(0, end.btc - end.loan / end.price));
   let A, B;
+  const hasStrcHold = state.strcNow > 0 || p.strcSave > 0 || p.strategy.strc > 0;
   if (state.path === 'borrow') {
     A = [`Bitcoin sold through ${YEND} at LTV cap`, btcFmt(soldFree(o, s))];
-    B = ['Max drawdown survival at peak LTV', r.peakLtv > 0 ? Math.floor(r.crashMargin * 100 + 1e-9) + '%' : 'No loan'];
-  } else if (state.path === 'strc') {
-    A = ['STRC position in freedom year', at && at.strc > 0 ? big(at.strc) : '—'];
-    const divAt = s == null ? p.strc.rate : M.toward(p.strc.rate, p.strc.rateEnd, p.strc.rateYear, s, Y0);
-    B = [`First-year STRC dividend (${pct(divAt)}, net)`, at && at.income > 0 ? big(at.income) : '—'];
+    const survTxt = r.peakLtv > 0
+      ? Math.floor(r.crashMargin * 100 + 1e-9) + `% (${Math.floor(r.marginCallMargin * 100 + 1e-9)}% to call)`
+      : 'No loan';
+    B = ['Drawdown survival at peak LTV', survTxt];
+  } else if (state.path === 'strc' || (state.strcNow > 0 && state.path === 'sell')) {
+    const refRow = at || o[0];
+    A = [at ? 'STRC position in freedom year' : 'STRC position today', refRow && refRow.strc > 0 ? big(refRow.strc) : '—'];
+    const divYr = s ?? Y0;
+    const divAt = M.toward(p.strc.rate, p.strc.rateEnd, p.strc.rateYear, divYr, Y0);
+    B = [`STRC dividend in ${divYr} (${pct(divAt)} par, net)`, refRow && refRow.income > 0 ? big(refRow.income) : '—'];
   } else {
     A = ['Bitcoin sold in first free year', at ? btcFmt(at.sold) : '—'];
-    B = ['Of that, sold for capital gains tax', at ? btcFmt(at.taxBtc - (before ? before.taxBtc : 0)) : '—'];
+    B = [hasStrcHold && at && at.income > 0 ? 'First-year STRC dividend (net)' : 'Of that, sold for capital gains tax',
+      hasStrcHold && at && at.income > 0 ? big(at.income) : (at ? btcFmt(at.taxBtc - (before ? before.taxBtc : 0)) : '—')];
   }
   $('rALabel').textContent = A[0]; $('rA').textContent = A[1];
   $('rBLabel').textContent = B[0]; $('rB').textContent = B[1];
+  $('rB').classList.toggle('priv', state.path !== 'borrow');
+
   chart(o, s, runOut, liquidated);
   warnings(p, pp, r, s, o);
   thresholds(p, pp);
+  renderLeverage(p, pp, paths, q, r, s, o);
   renderQuantumTimeline(bundle);
 
   document.querySelectorAll('#simStrats button').forEach((b) => {
@@ -610,6 +862,7 @@ function init() {
   $('simMath').addEventListener('toggle', () => { if ($('simMath').open) update(); });
   $('simAdv').addEventListener('toggle', () => { if ($('simAdv').open) update(); });
   $('sBtc').addEventListener('input', () => { state.stack = nice(btcFrom(+$('sBtc').value)); showBtc(); update(); });
+  $('sStrcNow').addEventListener('input', () => { state.strcNow = nice(strcFrom(+$('sStrcNow').value)); showStrcNow(); update(); });
   $('sBasis').addEventListener('input', () => { state.basis = nice(basisFrom(+$('sBasis').value)); showBasis(); update(); });
   $('sCgt').addEventListener('input', () => { state.cgt = +$('sCgt').value / 100; showCgt(); update(); });
 
@@ -620,9 +873,15 @@ function init() {
     state.stack = v; $('sBtc').value = btcTo(v); update();
   });
   btcIn.addEventListener('change', () => { bad(btcIn, false); showBtc(); });
+  strcIn.addEventListener('input', () => {
+    fit(strcIn);
+    const v = parseStrcUsd(strcIn.value); if (bad(strcIn, !(v >= 0 && v <= 1e11))) return;
+    state.strcNow = v; $('sStrcNow').value = strcTo(v); update();
+  });
+  strcIn.addEventListener('change', () => { bad(strcIn, false); showStrcNow(); });
   basisIn.addEventListener('input', () => {
     fit(basisIn);
-    const v = parse(basisIn.value, true); if (bad(basisIn, !(v >= 0))) return;
+    const v = parseMoneyUsd(basisIn.value); if (bad(basisIn, !(v >= 0))) return;
     state.basis = v; $('sBasis').value = basisTo(v); update();
   });
   basisIn.addEventListener('change', () => { bad(basisIn, false); showBasis(); });
@@ -632,6 +891,16 @@ function init() {
     state.cgt = v / 100; $('sCgt').value = Math.min(60, v); update();
   });
   cgtIn.addEventListener('change', () => { bad(cgtIn, false); showCgt(); });
+
+  document.querySelectorAll('#simCur button').forEach((b) => b.addEventListener('click', () => {
+    if (state.cur === b.dataset.cur) return;
+    state.cur = b.dataset.cur;
+    syncCurrency(); update();
+  }));
+  $('btnPrivacy').addEventListener('click', () => {
+    state.privacy = !state.privacy;
+    syncPrivacy();
+  });
 
   document.querySelectorAll('#simStrats button').forEach((b) => b.addEventListener('click', () => { state.strat = +b.dataset.strat; syncStrategy(); update(); }));
   document.querySelectorAll('#simPaths button').forEach((b) => b.addEventListener('click', () => { state.path = b.dataset.path; syncPath(); update(); }));
@@ -660,7 +929,7 @@ function init() {
 
   px.addEventListener('input', () => {
     fit(px);
-    const v = parse(px.value, true);
+    const v = parseMoneyUsd(px.value);
     if (bad(px, !(v > 0))) { priceHint(true); return; }
     state.price = v; state.priceSource = 'user'; priceHint(); syncCases(); update();
   });
@@ -686,28 +955,44 @@ function init() {
   window.addEventListener('resize', pin);
 
   $('xStart').textContent = Y0; $('xMid').textContent = Math.round((Y0 + YEND) / 2);
-  showPrice(); showBtc(); showBasis(); showCgt(); syncStrategy(); syncCases(); syncPath(); syncAssumptions(); priceHint();
+  showPrice(); showBtc(); showStrcNow(); showBasis(); showCgt();
+  syncCurrency(); syncPrivacy(); syncStrategy(); syncCases(); syncPath(); syncAssumptions(); priceHint();
   results(); pin();
   fetchLive();
   startScene();
 }
 
-// Race both public price feeds in parallel; never lock out the UI if offline or rate-limited.
+// Race both public price feeds in parallel + fetch live FX rates; never lock out the UI if offline or rate-limited.
 const SOURCES = [
   ['https://mempool.space/api/v1/prices', (j) => +j.USD],
   ['https://api.coinbase.com/v2/prices/BTC-USD/spot', (j) => +j.data.amount],
 ];
-async function fetchOne([url, read]) {
+async function fetchJson(url) {
   const ctl = window.AbortController ? new AbortController() : null, timer = setTimeout(() => ctl && ctl.abort(), 3500);
   try {
     const r = await fetch(url, ctl ? { signal: ctl.signal } : {});
     if (!r.ok) throw new Error('HTTP ' + r.status);
-    const usd = read(await r.json());
-    if (!(usd > 0)) throw new Error('Invalid USD');
-    return Math.round(usd);
+    return await r.json();
   } finally { clearTimeout(timer); }
 }
+async function fetchOne([url, read]) {
+  const usd = read(await fetchJson(url));
+  if (!(usd > 0)) throw new Error('Invalid USD');
+  return Math.round(usd);
+}
+async function fetchFx() {
+  try {
+    const j = await fetchJson('https://api.coinbase.com/v2/exchange-rates?currency=USD');
+    const cad = +j?.data?.rates?.CAD, eur = +j?.data?.rates?.EUR;
+    if (cad > 0 && eur > 0) {
+      state.fxRates = { USD: 1, CAD: cad, EUR: eur };
+      try { sessionStorage.setItem('sim_fx_usd', JSON.stringify(state.fxRates)); } catch {}
+      if (state.cur !== 'USD') { syncCurrency(); update(); }
+    }
+  } catch {}
+}
 async function fetchLive() {
+  fetchFx();
   try {
     const usd = await Promise.any(SOURCES.map(fetchOne));
     state.live = 'ok';

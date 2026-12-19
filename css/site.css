@@ -130,7 +130,28 @@ body.capture .quantum { display: none; }
 
 /* The Sovereignty simulator: wider than the reading column. The scene stays in view while you move the controls. */
 .sim { max-width: 78rem; margin: 0 auto; padding-inline: 16px; padding-block: clamp(24px, 4vw, 48px) clamp(48px, 8vw, 96px); }
-.sim-head { max-width: 44rem; margin: 0 auto clamp(28px, 5vw, 48px); }
+.sim-head { max-width: 56rem; margin: 0 auto clamp(28px, 5vw, 48px); }
+.sim-head > p { max-width: 44rem; margin-top: 0; }
+.sim-toprow { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 6px 24px; margin-bottom: 12px; }
+.sim-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-top: 6px; margin-bottom: 6px; }
+.seg-mini { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--panel); }
+.seg-mini button { appearance: none; font: 600 12px/1 "JetBrains Mono", ui-monospace, monospace; letter-spacing: 0.04em; color: var(--muted); background: transparent; border: 0; padding: 7px 10px; cursor: pointer; transition: background 0.15s ease, color 0.15s ease; }
+.seg-mini button + button { border-left: 1px solid var(--line); }
+.seg-mini button:hover { color: var(--ink); }
+.seg-mini button[aria-pressed="true"] { background: var(--orange); color: #140c02; }
+.seg-mini button:focus-visible, .priv-btn:focus-visible { outline: 2px solid var(--orange); outline-offset: 2px; }
+.priv-btn { appearance: none; min-width: 9.2rem; text-align: center; font: 500 12.5px/1 "Figtree", system-ui, sans-serif; color: var(--muted); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 7px 11px; cursor: pointer; transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease; }
+.priv-btn:hover { color: var(--ink); border-color: #463a2e; }
+.priv-btn[aria-pressed="true"] { color: #140c02; background: var(--gold); border-color: var(--gold); font-weight: 600; }
+.sim.privacy-mode .priv,
+.sim.privacy-mode .priv-v,
+.sim.privacy-mode .c-ytick,
+.sim.privacy-mode #chartMax,
+.sim.privacy-mode .qt-ytick,
+.sim.privacy-mode .qt-priv,
+.sim.privacy-mode .qt-c-net,
+.sim.privacy-mode .sim-math td.m-priv { filter: blur(6px); user-select: none; transition: filter 0.18s ease; }
+.sim.privacy-mode .priv:focus-within { filter: none; }
 .sim-head .kicker { margin: 0; }
 .sim-head h1 { margin: 4px 0 16px; font-family: "Cormorant Garamond", Georgia, serif; font-weight: 600; font-size: clamp(40px, 6vw, 64px); line-height: 1.02; text-wrap: balance; }
 .sim-head .byline { margin: -6px 0 18px; }
@@ -263,7 +284,7 @@ body.capture .quantum { display: none; }
 .control output, .field { font: 500 20px/1.2 "JetBrains Mono", ui-monospace, monospace; color: var(--orange); font-variant-numeric: tabular-nums; }
 .sim .hint { grid-column: 1 / -1; margin: 0; font-size: 14px; line-height: 1.5; color: var(--muted); }
 .sim .hint.warn { color: var(--ink); font-weight: 600; }
-.field input { font: inherit; color: inherit; background: transparent; border: 0; border-bottom: 1px dashed var(--muted); border-radius: 0; width: 8ch; max-width: 14ch; padding: 0 0 0 2px; margin: 0; text-align: right; }
+.field input { font: inherit; color: inherit; background: transparent; border: 0; border-bottom: 1px dashed var(--muted); border-radius: 0; width: 8ch; max-width: 17ch; padding: 0 0 0 2px; margin: 0; text-align: right; }
 .field input.bad { color: var(--bad); border-bottom: 2px solid var(--bad); }
 .field input:focus-visible { outline: 2px solid var(--orange); outline-offset: 3px; }
 .field input:disabled { color: var(--muted); border-bottom-color: transparent; }
@@ -304,11 +325,40 @@ body.capture .quantum { display: none; }
 .strc-split b { font-weight: 500; color: var(--orange); }
 .strc-split b.s { color: var(--strc); }
 .strc-save .control { padding-top: 18px; }
-.strc-save output { color: var(--strc); }
-.sim .strc-save input[type=range]::-webkit-slider-runnable-track { background: linear-gradient(to right, var(--strc) var(--p, 50%), var(--track) var(--p, 50%)); }
-.sim .strc-save input[type=range]::-moz-range-progress { background: var(--strc); }
-.sim .strc-save input[type=range]::-webkit-slider-thumb { border-color: var(--strc); box-shadow: 0 0 0 6px rgba(159, 196, 182, 0.14); }
-.sim .strc-save input[type=range]::-moz-range-thumb { border-color: var(--strc); }
+.strc-save output, .strc-now .strc-field { color: var(--strc); }
+.strc-now .field input:focus-visible { outline-color: var(--strc); }
+.sim .strc-save input[type=range]::-webkit-slider-runnable-track,
+.sim .strc-now input[type=range]::-webkit-slider-runnable-track { background: linear-gradient(to right, var(--strc) var(--p, 50%), var(--track) var(--p, 50%)); }
+.sim .strc-save input[type=range]::-moz-range-progress,
+.sim .strc-now input[type=range]::-moz-range-progress { background: var(--strc); }
+.sim .strc-save input[type=range]::-webkit-slider-thumb,
+.sim .strc-now input[type=range]::-webkit-slider-thumb { border-color: var(--strc); box-shadow: 0 0 0 6px rgba(159, 196, 182, 0.14); }
+.sim .strc-save input[type=range]::-moz-range-thumb,
+.sim .strc-now input[type=range]::-moz-range-thumb { border-color: var(--strc); }
+/* One-time cash wall / debt payoff disclosure, accented in gold. */
+.cash-wall > summary { list-style: none; cursor: pointer; display: grid; grid-template-columns: 1ch minmax(0, 1fr); align-items: baseline; gap: 4px 12px; }
+.cash-wall > summary::-webkit-details-marker { display: none; }
+.cash-wall > summary::before { content: "+"; grid-row: 1 / span 2; font: 500 18px/1 "JetBrains Mono", ui-monospace, monospace; color: var(--gold); }
+.cash-wall[open] > summary::before { content: "−"; }
+.cash-wall > summary > span { grid-column: 2; }
+.wall-title { font-weight: 500; color: var(--gold); }
+.wall-summary { font: 13px/1.4 "JetBrains Mono", ui-monospace, monospace; color: var(--muted); }
+.wall-body { display: grid; gap: 18px; padding-top: 16px; }
+.cash-wall output { color: var(--gold); }
+.sim .cash-wall input[type=range]::-webkit-slider-runnable-track { background: linear-gradient(to right, var(--gold) var(--p, 0%), var(--track) var(--p, 0%)); }
+.sim .cash-wall input[type=range]::-moz-range-progress { background: var(--gold); }
+.sim .cash-wall input[type=range]::-webkit-slider-thumb { border-color: var(--gold); box-shadow: 0 0 0 6px rgba(227, 180, 92, 0.14); }
+.sim .cash-wall input[type=range]::-moz-range-thumb { border-color: var(--gold); }
+/* Live marginal decision-leverage callouts under key sliders. */
+.sim .hint.lev-line { font-size: 13.5px; line-height: 1.45; color: #cbc2b3; border-left: 2px solid rgba(247, 147, 26, 0.45); padding-left: 10px; margin-top: 2px; }
+.sim .hint.lev-line:empty { display: none; }
+.strc-now .hint.lev-line { border-left-color: rgba(159, 196, 182, 0.55); }
+.cash-wall .hint.lev-line { border-left-color: rgba(227, 180, 92, 0.55); }
+.lev-line b { color: var(--orange); font-weight: 600; font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 12.5px; }
+.lev-line b.s { color: var(--strc); }
+.lev-line b.g { color: var(--gold); }
+.lev-line b.ok { color: #9fd3a8; }
+.lev-line b.bad { color: var(--bad); }
 .seg button.dd:not([aria-pressed="true"]) small { color: var(--strc); }
 .seg button.dd[aria-pressed="true"] { background: linear-gradient(90deg, var(--orange) 50%, var(--strc) 50%); }
 .sim-adv > summary, .asm > summary, .sim-math > summary { list-style: none; cursor: pointer; padding: 16px 18px; display: grid; grid-template-columns: 1ch minmax(0, 1fr); align-items: baseline; gap: 2px 12px; font-weight: 600; }

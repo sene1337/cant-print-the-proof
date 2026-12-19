@@ -1,7 +1,7 @@
 // The Sovereignty simulator's model: pure code, no DOM, shared by the page and by tools/test-sim.mjs.
 // Price and macro model: Bitcoin24 v1.0 by Michael Saylor, Shirish Jajodia and Chaitanya Jain
 // (github.com/bitcoin-model/bitcoin_model, commit 30c97a7). Cell references in comments.
-// Taxes, borrowing, STRC and symmetric equity volatility are this simulator's additions (see simulate()).
+// Taxes, borrowing (incl. ring-fenced collateral), STRC holdings/cashflow, cash-wall shocks and symmetric equity volatility are this simulator's additions.
 export const B24={
   price2024:65000,                                             // BTC!D4, $65K
   cases:{                                                      // BTC!E7:G9
@@ -20,7 +20,6 @@ export const B24={
   mortgageShare:.50, mortgageRate:.05,                         // Individual!AE4 (50% of real estate), AE5
   horizon:2045
 };
-// Individual!E11:Y15: Bitcoin24's five strategies, as in the workbook.
 export const B24_STRATEGIES=[
   {name:'Normie',      convert:0,  excess:0,  extraMortgage:0,   save:.25},
   {name:'BTC 10%',     convert:.1, excess:.1, extraMortgage:0,   save:.25},
@@ -33,14 +32,11 @@ export const STRATEGIES=[...B24_STRATEGIES.slice(0,4),
 const capGrowth=k=>B24.inflationGrowth+B24.innovationGrowth+B24.monetization[k]; // Macro rows 55-60
 const impliedReturn=k=>(1+capGrowth(k))/(1+B24.dilution[k])-1;                   // Macro rows 69-72
 
-// Downside cases beyond Bitcoin24: Broken (cryptographic break / -90% permanent collapse) and Flat ($0 growth).
 export const LOSING={
   broken:{fallTo:.10,over:2,grow:0},
   flat:  {fallTo:1,  over:0,grow:0}};
 export const PAST=[{year:2021,price:46250},{year:2016,price:965}];
-// STRC pricing vs BTC drawdowns, anchored to STRC's market record and Strategy's debt/preferred coverage threshold.
 export const STRC_RULE={now:.92,beta:.5,cover:24400};
-// Historical S&P 500 annual log-return volatility (~16%) and macro correlation (~0.35) with BTC shocks.
 export const EQ_VOL=0.16, EQ_CORR=0.35;
 
 function defaultAssumptions(){
@@ -110,33 +106,42 @@ function normMix(m){
 }
 function toward(r,end,year,y,y0){return end==null?r:r+(end-r)*Math.min(1,Math.max(0,(y-y0)/Math.max(1,year-y0)));}
 
+// Helper: STRC market price per $1 of $100 stated par at Day 0.
+function strcFactor0(p0,stress){
+  return stress?Math.max(.01,Math.min(STRC_RULE.now,p0/STRC_RULE.cover)):1;
+}
+
 // Precomputes invariant schedules and initial balances for `p` so Monte Carlo loops run zero-allocation scalar math.
 function prep(p){
   const y0=p.startYear,y1=p.endYear,T=y1-y0,st=p.strategy,m=normMix(p.mix),r=p.returns,nonRE=1-m.realEstate;
   const cgt=p.cgt||0,path=p.path||'sell',pathCode=path==='borrow'?1:path==='strc'?2:0;
   const B=p.borrow||{rate:0,maxLtv:0,liqLtv:1},S=p.strc||{share:0,rate:0,roc:true};
+  const pledge=B.pledge!=null?Math.min(1,Math.max(.05,B.pledge)):1;
+  const marginLtv=B.marginLtv!=null?B.marginLtv:Math.max(0,B.liqLtv-.10);
   const re0=p.assets*m.realEstate,extra=st.extraMortgage*re0;
   const strcMove=st.strc||0,strcSave=p.strcSave!=null?p.strcSave:strcMove;
   const hasEg=p.eqGain!=null,eg=p.eqGain||0;
   const swapTax=hasEg?st.convert*m.equity*p.assets*eg*cgt:0;
-  const moved=st.convert*nonRE*p.assets+extra-swapTax,strc0=moved*strcMove,btcCash0=moved-strc0;
+  const moved=st.convert*nonRE*p.assets+extra-swapTax,strcMoveCash=moved*strcMove,btcCash0=moved-strcMoveCash;
+  const strcNow=Math.max(0,p.strcNow||0),strcNowBasis=p.strcNowBasis!=null?p.strcNowBasis:strcNow;
   const eq0=p.assets*m.equity*(1-st.convert),bd0=p.assets*m.bonds*(1-st.convert),cu0=p.assets*m.currency*(1-st.convert);
   const eqBasis0=eq0*(1-eg),debt0=p.mortgageShare*re0+extra;
   const spends=new Float64Array(T+1),loanRates=new Float64Array(T+1),divRates=new Float64Array(T+1);
   const E=p.ease||null,lYear=B.rateYear??y1,dYear=S.rateYear??y1;
+  const cw=p.cashWall,cwAmt=cw&&cw.amount>0?cw.amount:0,cwYear=cw&&cw.year?cw.year:-1;
   let sp=0;
   for(let i=0;i<=T;i++){
     const y=y0+i;
     sp=!E||y<=E.after?p.spend*Math.pow(1+p.inflation,i):sp*(1+eased(p.inflation,y,E));
-    spends[i]=sp;
+    spends[i]=sp+(y===cwYear?cwAmt:0);
     loanRates[i]=toward(B.rate,B.rateEnd,lYear,y,y0);
     divRates[i]=toward(S.rate,S.rateEnd,dYear,y,y0);
   }
   return {
-    y0,y1,T,stExcess:st.excess,nonRE,cgt,pathCode,maxLtv:B.maxLtv,liqLtv:B.liqLtv,
+    y0,y1,T,stExcess:st.excess,nonRE,cgt,pathCode,maxLtv:B.maxLtv,liqLtv:B.liqLtv,marginLtv,pledge,
     sShare:S.share,sRoc:!!S.roc,tax:p.tax,
     stack:p.stack,hasBasis:p.basis!=null,pBasis:p.basis||0,
-    re0,strc0,btcCash0,eq0,bd0,cu0,eqBasis0,debt0,swapTax,strcSave,hasEg,eg,
+    re0,strcMoveCash,strcNow,strcNowBasis,btcCash0,eq0,bd0,cu0,eqBasis0,debt0,swapTax,strcSave,hasEg,eg,
     excess0:p.save*p.earnings,earn0:p.earnings,keepPay:1-p.save,
     workGap:p.workGap===true,stress:p.strcStress===true,
     eqG:1+r.equity,reG:1+r.realEstate,bdG:1+r.bonds*(1-p.tax),cuG:1+r.currency*(1-p.tax),
@@ -147,14 +152,16 @@ function prep(p){
 }
 
 // Ultra-fast zero-allocation simulation for Monte Carlo paths.
-// Returns failYear (0 if solvent through y1). Optionally writes net worth at netIdx into outBox[0], or full yearly net into netSeries.
 function simFast(P,price,s,earlyExit,netIdx,netSeries){
-  const p0=price[0],eqStep=price.eq,bought0=P.btcCash0/p0;
+  const p0=price[0],eqStep=price.eq,bought0=P.btcCash0/p0,f0=strcFactor0(p0,P.stress);
   let btc=P.stack+bought0,basis=P.stack*(P.hasBasis?P.pBasis:p0)+P.btcCash0;
+  let vaultBtc=0,vaultBasis=0,facClosed=false;
   let eq=P.eq0,eqBasis=P.eqBasis0,re=P.re0,bd=P.bd0,cu=P.cu0,debt=P.debt0;
-  let excess=P.excess0,earn=P.earn0,loan=0,strc=P.strc0,strcBasis=P.strc0;
+  const strcHoldPar=P.strcNow/f0;
+  // Note: legacy strcMoveCash was stored at stated par ($100) before f0 mark; strcNow is market value today so par = strcNow / f0.
+  let excess=P.excess0,earn=P.earn0,loan=0,strc=strcHoldPar+P.strcMoveCash,strcBasis=P.strcNowBasis+P.strcMoveCash;
   let f=1,pays=true,hi=p0,failYear=0;
-  const T=P.T,y0=P.y0,cgt=P.cgt,hasEg=P.hasEg,pathCode=P.pathCode,maxLtv=P.maxLtv,liqLtv=P.liqLtv;
+  const T=P.T,y0=P.y0,cgt=P.cgt,hasEg=P.hasEg,pathCode=P.pathCode,maxLtv=P.maxLtv,liqLtv=P.liqLtv,pledge=P.pledge;
   const spends=P.spends,loanRates=P.loanRates,divRates=P.divRates;
 
   for(let i=0;i<=T;i++){
@@ -170,12 +177,17 @@ function simFast(P,price,s,earlyExit,netIdx,netSeries){
       re*=P.reG;bd*=P.bdG;cu*=P.cuG;debt*=P.mortG;excess*=P.earnG;earn*=P.earnG;
       if(loan>0)loan*=1+loanRates[i];
     }
-    const short=P.workGap&&y<s?Math.max(0,spend-P.keepPay*earn):0;
-    if(i>0&&y<s&&strc>0&&pays){
-      const div=strc*divRates[i];let tax;
+    let short=P.workGap&&y<s?Math.max(0,spend-P.keepPay*earn):0;
+    // Working years: existing STRC (`strcHoldPar`) pays from year 0; newly bought STRC pays from year 1.
+    // Dividend cashflow covers any paycheck shortfall first, and reinvests the surplus into STRC.
+    const eligPar=y<s?(i===0?strcHoldPar:strc):0;
+    if(eligPar>0&&pays){
+      const div=eligPar*divRates[i];let tax;
       if(P.sRoc){const back=div<strcBasis?div:strcBasis;strcBasis-=back;tax=(div-back)*cgt;}
       else tax=div*P.tax;
-      const inc=div-tax;strc+=inc/f;strcBasis+=inc;
+      const inc=div-tax,cov=inc<short?inc:short,reinv=inc-cov;
+      short-=cov;
+      if(reinv>0){strc+=reinv/f;strcBasis+=reinv;}
     }
     if(i>0&&y<s){
       const inv0=excess>short?excess-short:0,toStrc=inv0*P.strcSave,inv=inv0-toStrc;
@@ -208,6 +220,10 @@ function simFast(P,price,s,earlyExit,netIdx,netSeries){
       }
     }
     if(y>=s){
+      if(pathCode===1&&y===s&&pledge<1&&btc>0){
+        vaultBtc=btc*(1-pledge);vaultBasis=basis*(1-pledge);
+        btc-=vaultBtc;basis-=vaultBasis;
+      }
       if(pathCode===2&&y===s&&P.sShare>0&&btc>0){
         const coins=btc*P.sShare,avg=basis/btc,gain=px>avg?px-avg:0,tax=coins*gain*cgt;
         basis-=coins*avg;btc-=coins;
@@ -227,23 +243,39 @@ function simFast(P,price,s,earlyExit,netIdx,netSeries){
       }
       if(need>0){const t=bd<need?bd:need;bd-=t;need-=t;}
       if(need>0){const t=cu<need?cu:need;cu-=t;need-=t;}
-      if(pathCode===1){
+      if(pathCode===1&&!facClosed){
         const col0=btc*px;
-        if(loan>0&&(col0<=0||loan/col0>=liqLtv))failed=true;
-        const cap=maxLtv*col0;
-        if(loan>cap){
-          const avg=btc>0?basis/btc:0,gain=px>avg?px-avg:0,q=px-gain*cgt;
-          const n=Math.min(btc,(loan-cap)/Math.max(1e-9,q-maxLtv*px));
-          basis-=n*avg;btc-=n;loan-=n*q;if(loan<1e-6)loan=0;
+        if(loan>0&&(col0<=0||loan/col0>=liqLtv)){
+          if(vaultBtc>0){
+            // Ring-fenced tranche stopped out: lender seizes only pledged `btc`; cold vault survives untouched.
+            if(btc>0){
+              const avg=basis/btc,gain=px>avg?px-avg:0,lTax=btc*gain*cgt,surp=col0-loan-lTax;
+              if(surp>0){if(surp>=need){cu+=surp-need;need=0;}else need-=surp;}
+            }
+            btc=0;basis=0;loan=0;facClosed=true;
+          }else failed=true;
         }
-        const room=Math.max(0,maxLtv*btc*px-loan),take=need<room?need:room;
-        loan+=take;need-=take;
+        if(!facClosed){
+          const cap=maxLtv*btc*px;
+          if(loan>cap){
+            const avg=btc>0?basis/btc:0,gain=px>avg?px-avg:0,q=px-gain*cgt;
+            const n=Math.min(btc,(loan-cap)/Math.max(1e-9,q-maxLtv*px));
+            basis-=n*avg;btc-=n;loan-=n*q;if(loan<1e-6)loan=0;
+          }
+          const room=Math.max(0,maxLtv*btc*px-loan),take=need<room?need:room;
+          loan+=take;need-=take;
+        }
       }
       if(need>0&&btc>0){
-        const keep=pathCode===1&&loan>0?maxLtv:0;
+        const keep=pathCode===1&&!facClosed&&loan>0?maxLtv:0;
         const avg=basis/btc,gain=px>avg?px-avg:0,per=Math.max(1e-9,px-gain*cgt-keep*px);
         let n=need/per;if(n>btc){need=(n-btc)*per;n=btc;}else need=0;
         basis-=n*avg;btc-=n;if(keep>0){loan-=keep*n*px;if(loan<1e-6)loan=0;}
+      }
+      if(need>0&&vaultBtc>0){
+        const avg=vaultBasis/vaultBtc,gain=px>avg?px-avg:0,per=Math.max(1e-9,px-gain*cgt);
+        let n=need/per;if(n>vaultBtc){need=(n-vaultBtc)*per;n=vaultBtc;}else need=0;
+        vaultBasis-=n*avg;vaultBtc-=n;
       }
       if(need>0&&strc>0){
         const sf=strc*f,gf=sf>strcBasis?(sf-strcBasis)/sf:0,per=Math.max(1e-9,f*(1-gf*cgt)),v=strc<need/per?strc:need/per;
@@ -252,8 +284,16 @@ function simFast(P,price,s,earlyExit,netIdx,netSeries){
       if(need>1e-6*spend)failed=true;
     }
     const col=btc*px;
-    if(pathCode===1&&loan>0&&(col<=0||loan/col>=liqLtv))failed=true;
-    const net=col+eq+re+bd+cu+strc*f-debt-loan;
+    if(pathCode===1&&!facClosed&&loan>0&&(col<=0||loan/col>=liqLtv)){
+      if(vaultBtc>0){
+        if(btc>0){
+          const avg=basis/btc,gain=px>avg?px-avg:0,lTax=btc*gain*cgt,surp=col-loan-lTax;
+          if(surp>0)cu+=surp;
+        }
+        btc=0;basis=0;loan=0;facClosed=true;
+      }else failed=true;
+    }
+    const totCol=(btc+vaultBtc)*px,net=totCol+eq+re+bd+cu+strc*f-debt-loan;
     if(y>=s&&!(net>0))failed=true;
     if(netSeries)netSeries[i]=Math.max(0,net);
     if(i===netIdx)simFast.lastNet=net;
@@ -270,31 +310,35 @@ function simulate(p,price,s,lite){
   }
   const y0=p.startYear,st=p.strategy,m=normMix(p.mix),r=p.returns,p0=price[0],eqStep=price.eq,nonRE=1-m.realEstate;
   const cgt=p.cgt||0,path=p.path||'sell',B=p.borrow||{rate:0,maxLtv:0,liqLtv:1},S=p.strc||{share:0,rate:0,roc:true};
+  const pledge=B.pledge!=null?Math.min(1,Math.max(.05,B.pledge)):1;
+  const marginLtv=B.marginLtv!=null?B.marginLtv:Math.max(0,B.liqLtv-.10);
+  const stress=p.strcStress===true,f0=strcFactor0(p0,stress);
   let re=p.assets*m.realEstate;
   const extra=st.extraMortgage*re;
   const strcMove=st.strc||0,strcSave=p.strcSave!=null?p.strcSave:(st.strc||0);
   const eg=p.eqGain,swapTax=eg!=null?st.convert*m.equity*p.assets*eg*cgt:0;
   const moved=st.convert*nonRE*p.assets+extra-swapTax,strc0=moved*strcMove;
   const bought0=(moved-strc0)/p0;
-  let btc=p.stack+bought0;
-  let basis=p.stack*(p.basis!=null?p.basis:p0)+bought0*p0;
+  let btc=p.stack+bought0,basis=p.stack*(p.basis!=null?p.basis:p0)+bought0*p0;
+  let vaultBtc=0,vaultBasis=0,facClosed=false,trancheLiqYear=null;
   let eq=p.assets*m.equity*(1-st.convert),
       bd=p.assets*m.bonds*(1-st.convert),
       cu=p.assets*m.currency*(1-st.convert);
   let eqBasis=eq*(1-(eg||0));
   let debt=p.mortgageShare*re+extra;
-  let excess=p.save*p.earnings;
-  let earn=p.earnings;
+  let excess=p.save*p.earnings,earn=p.earnings;
   const W=p.workGap===true;
-  let loan=0,strc=strc0,strcBasis=strc0,taxPaid=swapTax,taxBtc=0,peakLtv=0;
-  const stress=p.strcStress===true;let f=1,pays=true,hi=p0;
+  const strcNow=Math.max(0,p.strcNow||0),strcNowBasis=p.strcNowBasis!=null?p.strcNowBasis:strcNow,strcHoldPar=strcNow/f0;
+  let loan=0,strc=strcHoldPar+strc0,strcBasis=strcNowBasis+strc0,taxPaid=swapTax,taxBtc=0,peakLtv=0;
+  let f=1,pays=true,hi=p0;
+  const cw=p.cashWall,cwAmt=cw&&cw.amount>0?cw.amount:0,cwYear=cw&&cw.year?cw.year:-1;
   const sellEq=(cash)=>{
     if(!(cash>0)||!(eq>0))return Math.max(0,cash);
     if(eg==null){const t=Math.min(eq,cash);eq-=t;return cash-t;}
     const gf=Math.max(0,(eq-eqBasis)/eq),per=1-gf*cgt,v=Math.min(eq,cash/per);
     taxPaid+=v*gf*cgt;eqBasis-=v*(eqBasis/eq);eq-=v;return Math.max(0,cash-v*per);
   };
-  const netStart=btc*p0+eq+re+bd+cu+strc-debt,rows=[];
+  const netStart=btc*p0+eq+re+bd+cu+strcNow+strc0-debt,rows=[];
   let ok=true,failYear=null,failReason=null,forced=0;
   const fail=(why)=>{if(ok)failReason=why;ok=false;};
   const loanRate=(y)=>toward(B.rate,B.rateEnd,B.rateYear??p.endYear,y,y0),divRate=(y)=>toward(S.rate,S.rateEnd,S.rateYear??p.endYear,y,y0);
@@ -304,12 +348,21 @@ function simulate(p,price,s,lite){
     const avg=basis/btc,gain=Math.max(0,px-avg),per=Math.max(1e-9,px-gain*cgt-keepLtv*px);
     let n=cash/per,left=0;
     if(n>btc){left=(n-btc)*per;n=btc;}
-    taxPaid+=n*gain*cgt;taxBtc+=n*gain*cgt/px;basis-=n*avg;btc-=n;loan= loan-keepLtv*n*px<1e-6?0:loan-keepLtv*n*px;
+    taxPaid+=n*gain*cgt;taxBtc+=n*gain*cgt/px;basis-=n*avg;btc-=n;loan=loan-keepLtv*n*px<1e-6?0:loan-keepLtv*n*px;
     return [n,left];
   };
-  const dividend=(y)=>{
-    if(!(strc>0)||!pays)return 0;
-    const div=strc*divRate(y);let tax;
+  const sellVaultFor=(cash,px)=>{
+    if(cash<=0)return [0,0];
+    if(vaultBtc<=0)return [0,cash];
+    const avg=vaultBasis/vaultBtc,gain=Math.max(0,px-avg),per=Math.max(1e-9,px-gain*cgt);
+    let n=cash/per,left=0;
+    if(n>vaultBtc){left=(n-vaultBtc)*per;n=vaultBtc;}
+    taxPaid+=n*gain*cgt;taxBtc+=n*gain*cgt/px;vaultBasis-=n*avg;vaultBtc-=n;
+    return [n,left];
+  };
+  const dividendPar=(par,y)=>{
+    if(!(par>0)||!pays)return 0;
+    const div=par*divRate(y);let tax;
     if(S.roc){const back=Math.min(div,strcBasis);strcBasis-=back;tax=(div-back)*cgt;}
     else tax=div*p.tax;
     taxPaid+=tax;return div-tax;
@@ -321,10 +374,11 @@ function simulate(p,price,s,lite){
     taxPaid+=v*f*gf*cgt;strcBasis-=v*(strcBasis/strc);strc-=v;return cash-v*per;
   };
   const E=p.ease||null;
-  let spend=0;
+  let baseSpend=0;
   for(let y=y0;y<=p.endYear;y++){
     const i=y-y0,px=price[i];
-    spend=!E||y<=E.after?p.spend*Math.pow(1+p.inflation,i):spend*(1+eased(p.inflation,y,E));
+    baseSpend=!E||y<=E.after?p.spend*Math.pow(1+p.inflation,i):baseSpend*(1+eased(p.inflation,y,E));
+    const spend=baseSpend+(y===cwYear?cwAmt:0);
     let bought=0,sold=0,income=0;
     if(stress){if(px>hi)hi=px;pays=px>=STRC_RULE.cover;f=Math.max(.01,Math.min(i?1-STRC_RULE.beta*(1-px/hi):STRC_RULE.now,px/STRC_RULE.cover));}
     if(i>0){
@@ -336,8 +390,14 @@ function simulate(p,price,s,lite){
       earn*=1+p.earningsGrowth;
       if(loan>0)loan*=1+loanRate(y);
     }
-    const short=W&&y<s?Math.max(0,spend-(1-p.save)*earn):0;
-    if(i>0&&y<s&&strc>0){income=dividend(y);strc+=income/f;strcBasis+=income;}
+    let short=W&&y<s?Math.max(0,spend-(1-p.save)*earn):0;
+    const eligPar=y<s?(i===0?strcHoldPar:strc):0;
+    if(eligPar>0){
+      income=dividendPar(eligPar,y);
+      const cov=Math.min(income,short),reinv=income-cov;
+      short-=cov;
+      if(reinv>0){strc+=reinv/f;strcBasis+=reinv;}
+    }
     if(i>0&&y<s){
       const inv0=Math.max(0,excess-short);
       const toStrc=inv0*strcSave,inv=inv0-toStrc;
@@ -355,6 +415,10 @@ function simulate(p,price,s,lite){
       if(gap>0){const [n,left]=sellFor(gap,px);sold+=n;if(sellStrc(left)>1e-6*spend)fail('ran out');}
     }
     if(y>=s){
+      if(path==='borrow'&&y===s&&pledge<1&&btc>0){
+        vaultBtc=btc*(1-pledge);vaultBasis=basis*(1-pledge);
+        btc-=vaultBtc;basis-=vaultBasis;
+      }
       if(path==='strc'&&y===s&&S.share>0&&btc>0){
         const coins=btc*S.share,avg=basis/btc,gain=Math.max(0,px-avg),tax=coins*gain*cgt;
         taxPaid+=tax;taxBtc+=tax/px;basis-=coins*avg;btc-=coins;sold+=coins;
@@ -362,41 +426,65 @@ function simulate(p,price,s,lite){
       }
       let need=spend,t;
       if(strc>0){
-        income=dividend(y);
+        income=dividendPar(strc,y);
         if(income>=need){cu+=income-need;need=0;}else need-=income;
       }
       need=sellEq(need);
       t=Math.min(bd,need);bd-=t;need-=t;
       t=Math.min(cu,need);cu-=t;need-=t;
-      if(path==='borrow'){
+      if(path==='borrow'&&!facClosed){
         if(loan>0){
           const pre=btc*px>0?loan/(btc*px):Infinity;
           if(pre>peakLtv)peakLtv=pre;
-          if(pre>=B.liqLtv)fail('liquidated');
+          if(pre>=B.liqLtv){
+            if(vaultBtc>0){
+              if(btc>0){
+                const avg=basis/btc,gain=Math.max(0,px-avg),lTax=btc*gain*cgt,surp=btc*px-loan-lTax;
+                taxPaid+=lTax;taxBtc+=lTax/px;sold+=btc;forced+=btc;
+                if(surp>0){if(surp>=need){cu+=surp-need;need=0;}else need-=surp;}
+              }
+              btc=0;basis=0;loan=0;facClosed=true;if(trancheLiqYear==null)trancheLiqYear=y;
+            }else fail('liquidated');
+          }
         }
-        const cap=B.maxLtv*btc*px;
-        if(loan>cap){
-          const avg=btc>0?basis/btc:0,q=px-Math.max(0,px-avg)*cgt;
-          const n=Math.min(btc,(loan-cap)/Math.max(1e-9,q-B.maxLtv*px));
-          taxPaid+=n*Math.max(0,px-avg)*cgt;taxBtc+=n*Math.max(0,px-avg)*cgt/px;basis-=n*avg;btc-=n;sold+=n;loan=loan-n*q<1e-6?0:loan-n*q;forced+=n;
+        if(!facClosed){
+          const cap=B.maxLtv*btc*px;
+          if(loan>cap){
+            const avg=btc>0?basis/btc:0,q=px-Math.max(0,px-avg)*cgt;
+            const n=Math.min(btc,(loan-cap)/Math.max(1e-9,q-B.maxLtv*px));
+            taxPaid+=n*Math.max(0,px-avg)*cgt;taxBtc+=n*Math.max(0,px-avg)*cgt/px;basis-=n*avg;btc-=n;sold+=n;loan=loan-n*q<1e-6?0:loan-n*q;forced+=n;
+          }
+          const room=Math.max(0,B.maxLtv*btc*px-loan),take=Math.min(need,room);
+          loan+=take;need-=take;
         }
-        const room=Math.max(0,B.maxLtv*btc*px-loan),take=Math.min(need,room);
-        loan+=take;need-=take;
       }
-      if(need>0){const [n,left]=sellFor(need,px,path==='borrow'&&loan>0?B.maxLtv:0);sold+=n;need=left;}
+      if(need>0&&btc>0){const [n,left]=sellFor(need,px,path==='borrow'&&!facClosed&&loan>0?B.maxLtv:0);sold+=n;need=left;}
+      if(need>0&&vaultBtc>0){const [n,left]=sellVaultFor(need,px);sold+=n;need=left;}
       need=sellStrc(need);
       if(need>1e-6*spend)fail('ran out');
     }
-    const col=btc*px,ltv=col>0?loan/col:(loan>0?Infinity:0);
+    const col=btc*px;
+    let ltv=col>0?loan/col:(loan>0?Infinity:0);
     if(ltv>peakLtv)peakLtv=ltv;
-    if(path==='borrow'&&loan>0&&ltv>=B.liqLtv)fail('liquidated');
-    const assets=col+eq+re+bd+cu+strc*f,net=assets-debt-loan;
+    if(path==='borrow'&&!facClosed&&loan>0&&ltv>=B.liqLtv){
+      if(vaultBtc>0){
+        if(btc>0){
+          const avg=basis/btc,gain=Math.max(0,px-avg),lTax=btc*gain*cgt,surp=col-loan-lTax;
+          taxPaid+=lTax;taxBtc+=lTax/px;sold+=btc;forced+=btc;
+          if(surp>0)cu+=surp;
+        }
+        btc=0;basis=0;loan=0;ltv=0;facClosed=true;if(trancheLiqYear==null)trancheLiqYear=y;
+      }else fail('liquidated');
+    }
+    const totBtc=btc+vaultBtc,totCol=totBtc*px;
+    const assets=totCol+eq+re+bd+cu+strc*f,net=assets-debt-loan;
     if(y>=s&&!(net>0))fail('underwater');
-    rows.push({y,price:px,btc,eq,re,bd,cu,debt,loan,strc:strc*f,assets,net,owed:cgt*(Math.max(0,col-basis)+(eg==null?0:Math.max(0,eq-eqBasis))+Math.max(0,strc*f-strcBasis)),spend,sold,bought,income,taxPaid,taxBtc,ltv});
+    rows.push({y,price:px,btc:totBtc,pledgedBtc:btc,vaultBtc,eq,re,bd,cu,debt,loan,strc:strc*f,assets,net,owed:cgt*(Math.max(0,totCol-(basis+vaultBasis))+(eg==null?0:Math.max(0,eq-eqBasis))+Math.max(0,strc*f-strcBasis)),spend,sold,bought,income,taxPaid,taxBtc,ltv});
     if(!ok&&failYear==null)failYear=y;
   }
   const crashMargin=peakLtv>0?Math.max(0,1-peakLtv/B.liqLtv):1;
-  return {ok,rows,netStart,taxPaid,taxBtc,peakLtv,crashMargin,failYear,failReason,forced};
+  const marginCallMargin=peakLtv>0?Math.max(0,1-peakLtv/marginLtv):1;
+  return {ok,rows,netStart,taxPaid,taxBtc,peakLtv,crashMargin,marginCallMargin,trancheLiqYear,failYear,failReason,forced};
 }
 
 function solve(p,price,sMax){
@@ -416,8 +504,6 @@ function normals(seed){
   const u=()=>{a=(a+0x6D2B79F5)>>>0;let t=a;t=Math.imul(t^t>>>15,t|1);t^=t+Math.imul(t^t>>>7,t|61);return((t^t>>>14)>>>0)/4294967296;};
   return ()=>Math.sqrt(-2*Math.log(1-u()))*Math.cos(2*Math.PI*u());
 }
-// Unit random shocks in antithetic mirrored pairs: `btc` is cumulative damped BTC Brownian walk; `eqZ` is yearly equity z-shock
-// correlated EQ_CORR with BTC's shock so Normie equities experience realistic bear markets instead of risk-free straight lines.
 const WALKS=new Map();
 function walks(n,years,matureStep){
   const key=n+'/'+years+'/'+matureStep;if(WALKS.has(key))return WALKS.get(key);
@@ -436,7 +522,6 @@ function walks(n,years,matureStep){
   }
   WALKS.set(key,out);return out;
 }
-// Cached equity step multiplier arrays keyed by (n, years, matureStep, ev) so they are computed once per volatility setting.
 const EQ_STEPS=new Map();
 function eqStepsFor(W,n,years,matureStep,ev){
   if(!(ev>0))return null;
@@ -515,7 +600,6 @@ function lasts(p,paths,s){
   return {bad:e[Math.floor(.1*n)],middle:e[Math.floor(.5*n)]};
 }
 
-// Fast percentiles of net worth at index `idx` (e.g. 2045) across all paths, zero object allocations.
 function netPercentilesAt(p,paths,s,idx){
   const P=prep(p),n=paths.length,vals=new Float64Array(n);
   for(let i=0;i<n;i++){simFast(P,paths[i],s,false,idx,null);vals[i]=simFast.lastNet;}
@@ -524,7 +608,6 @@ function netPercentilesAt(p,paths,s,idx){
   return {p10:pick(.1),p50:pick(.5),p90:pick(.9)};
 }
 
-// Fast year-by-year net worth percentiles (p10, p50, p90) across paths for the Quantum Scenario Timeline.
 function netFan(p,paths,s,sampleLimit=250){
   const P=prep(p),T=P.T,n=Math.min(paths.length,sampleLimit),step=Math.max(1,Math.floor(paths.length/n));
   const cols=Array.from({length:T+1},()=>new Float64Array(n)),buf=new Float64Array(T+1);
@@ -539,7 +622,6 @@ function netFan(p,paths,s,sampleLimit=250){
   return {p10,p50,p90};
 }
 
-// Survival rate (% of paths solvent through endYear) if stopping work at `s`.
 function survivalRate(p,paths,s){
   const P=prep(p),n=paths.length;let ok=0;
   for(let i=0;i<n;i++)if(simFast(P,paths[i],s,true,-1,null)===0)ok++;
@@ -577,4 +659,4 @@ function growthToStop(p,startPrice,s,swing,n){
   return hi;
 }
 
-export { prep, simFast, netPercentilesAt, netFan, survivalRate, swingVol, randomPaths, earliest, odds, lasts, growthToBeat, growthToStop, capGrowth, impliedReturn, defaultAssumptions, eased, withCycles, toward, arrFor, worldOther, supply, powerLaw, pricePath, modelPrice, normMix, simulate, solve };
+export { strcFactor0, prep, simFast, netPercentilesAt, netFan, survivalRate, swingVol, randomPaths, earliest, odds, lasts, growthToBeat, growthToStop, capGrowth, impliedReturn, defaultAssumptions, eased, withCycles, toward, arrFor, worldOther, supply, powerLaw, pricePath, modelPrice, normMix, simulate, solve };
