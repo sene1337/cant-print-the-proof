@@ -170,7 +170,47 @@ body.capture .quantum { display: none; }
 .sim-more { max-width: 60rem; margin: clamp(36px, 5vw, 56px) auto 0; display: grid; gap: 22px; }
 .sim-note { margin: 0; font-size: 13px; line-height: 1.5; color: var(--muted); }
 
-/* What has to be true: each figure, then what it means. */
+/* Quantum scenario timeline: branching worldlines across Bull, Base, Bear, Flat and Broken. */
+.sim-qtime { max-width: 68rem; margin: clamp(40px, 6vw, 68px) auto 0; border: 1px solid var(--line); border-radius: 16px; background: linear-gradient(180deg, #0c0a08 0%, #070605 100%); padding: clamp(18px, 3vw, 28px); box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.03); }
+.qt-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 10px 24px; margin-bottom: 14px; }
+.qt-head .kicker { margin: 0 0 4px; font-size: 11px; letter-spacing: 0.22em; }
+.qt-head h2 { margin: 0; font-size: clamp(26px, 3.4vw, 38px); }
+.qt-readout { margin: 0; max-width: none; font: 500 13px/1.45 "JetBrains Mono", ui-monospace, monospace; color: var(--muted); font-variant-numeric: tabular-nums; }
+.qt-readout b { color: var(--ink); font-weight: 600; }
+.qt-stage { position: relative; border: 1px solid #221c16; border-radius: 12px; background: #060504; overflow: hidden; touch-action: pan-y; padding: 6px 2px 4px; }
+.qt-stage svg { display: block; width: 100%; height: auto; user-select: none; }
+.qt-grid-line { stroke: #1d1712; stroke-width: 1; stroke-dasharray: 2 4; }
+.qt-grid-axis { stroke: #2b231b; stroke-width: 1; }
+.qt-tick { fill: #7c7366; font: 500 11px/1 "JetBrains Mono", ui-monospace, monospace; font-variant-numeric: tabular-nums; }
+.qt-cone { fill: url(#qtConeGrad); pointer-events: none; }
+.qt-cone-edge { fill: none; stroke: var(--qt-active, #f7931a); stroke-width: 1; stroke-opacity: 0.28; stroke-dasharray: 3 4; pointer-events: none; }
+.qt-branch { fill: none; stroke-linecap: round; stroke-linejoin: round; cursor: pointer; transition: stroke-opacity 0.18s ease, stroke-width 0.18s ease; }
+.qt-branch-hit { fill: none; stroke: transparent; stroke-width: 16; cursor: pointer; }
+.qt-tag { font: 600 11.5px/1 "JetBrains Mono", ui-monospace, monospace; cursor: pointer; font-variant-numeric: tabular-nums; }
+.qt-beacon-label { font: 700 10.5px/1 "JetBrains Mono", ui-monospace, monospace; font-variant-numeric: tabular-nums; pointer-events: none; }
+.qt-cursor line { stroke: rgba(239, 232, 220, 0.35); stroke-width: 1; stroke-dasharray: 3 3; }
+.qt-legend { display: flex; flex-wrap: wrap; gap: 8px 22px; margin: 12px 2px 16px; font-size: 12.5px; color: var(--muted); }
+.qt-legend span { display: inline-flex; align-items: center; gap: 7px; }
+.qt-key-beacon { width: 9px; height: 9px; border-radius: 50%; background: var(--orange); box-shadow: 0 0 8px var(--orange); display: inline-block; }
+.qt-key-half { width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid var(--gold); background: var(--bg); display: inline-block; }
+.qt-key-cone { width: 14px; height: 8px; border-radius: 2px; background: rgba(247, 147, 26, 0.24); border: 1px dashed rgba(247, 147, 26, 0.55); display: inline-block; }
+.qt-cards { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+@media (max-width: 820px) { .qt-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 440px) { .qt-cards { grid-template-columns: 1fr; } }
+.qt-card { appearance: none; text-align: left; font: inherit; color: var(--ink); background: #0c0a08; border: 1px solid var(--line); border-radius: 10px; padding: 11px 12px; cursor: pointer; display: grid; gap: 6px; transition: border-color 0.15s ease, background 0.15s ease, transform 0.15s ease; }
+.qt-card:hover { border-color: #463a2e; background: #130f0c; }
+.qt-card[aria-pressed="true"] { border-color: var(--c, var(--orange)); background: linear-gradient(180deg, rgba(247, 147, 26, 0.09) 0%, #0e0b09 100%); box-shadow: inset 0 0 0 1px rgba(247, 147, 26, 0.18); }
+.qt-c-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.qt-c-name { display: inline-flex; align-items: center; gap: 7px; font: 600 13.5px/1.2 "Figtree", system-ui, sans-serif; }
+.qt-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--c); box-shadow: 0 0 8px var(--c); flex: none; }
+.qt-c-sub { font: 400 11px/1.2 "JetBrains Mono", ui-monospace, monospace; color: var(--muted); }
+.qt-c-yr { font: 700 clamp(18px, 2vw, 22px)/1.1 "JetBrains Mono", ui-monospace, monospace; color: var(--c); font-variant-numeric: tabular-nums; }
+.qt-c-yr.none { color: var(--muted); font-size: 16px; font-weight: 500; }
+.qt-c-meta { display: flex; justify-content: space-between; gap: 6px; font: 400 11.5px/1.3 "JetBrains Mono", ui-monospace, monospace; color: var(--muted); font-variant-numeric: tabular-nums; }
+.qt-bar { height: 3px; border-radius: 2px; background: #1e1914; overflow: hidden; margin-top: 2px; }
+.qt-bar > i { display: block; height: 100%; background: var(--c); border-radius: 2px; }
+
+/* Growth thresholds: each figure, then what it means. */
 .sim-true { max-width: 60rem; margin: clamp(36px, 5vw, 56px) auto 0; }
 .sim-true dl { margin: 0; border-top: 1px solid var(--line); }
 .sim-true dl > div { display: grid; grid-template-columns: minmax(0, 13rem) minmax(0, 1fr); gap: 4px 28px; align-items: baseline; padding: 18px 0; border-bottom: 1px solid var(--line); }

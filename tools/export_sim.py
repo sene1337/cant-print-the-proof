@@ -41,13 +41,10 @@ test = read('tools/test-sim.mjs').replace("'../js/sim/model.js'", "'../js/model.
 write('tools/test-sim.mjs', test)
 write('tools/fit-swing.mjs', read('tools/fit-swing.mjs').replace("'../js/sim/model.js'", "'../js/model.js'"))
 
-# three.js (MIT): the core and the post-processing the scene uses.
-for f in ['three.module.js', 'three.core.js', 'LICENSE',
-          'addons/postprocessing/EffectComposer.js', 'addons/postprocessing/RenderPass.js', 'addons/postprocessing/UnrealBloomPass.js',
-          'addons/postprocessing/OutputPass.js', 'addons/postprocessing/Pass.js', 'addons/postprocessing/ShaderPass.js',
-          'addons/postprocessing/MaskPass.js', 'addons/shaders/CopyShader.js', 'addons/shaders/LuminosityHighPassShader.js',
-          'addons/shaders/OutputShader.js']:
-    copy('vendor/three/' + f)
+# Remove legacy vendor/three bundle if present (scene.js is now zero-dependency WebGL2).
+vendor_dir = os.path.join(DST, 'vendor')
+if os.path.isdir(vendor_dir):
+    shutil.rmtree(vendor_dir)
 
 # Typefaces (SIL Open Font License), only the faces the page uses.
 FONTS = [('Cormorant Garamond', 500, 'cormorant-garamond-latin-500-normal'), ('Cormorant Garamond', 600, 'cormorant-garamond-latin-600-normal'),
@@ -89,22 +86,19 @@ write('index.html', f"""<!DOCTYPE html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Sovereignty Simulator</title>
-<meta name="description" content="Find your freedom year: the first year you could stop working and live on what you own, with bitcoin, tested against 1,000 price paths. Built on Bitcoin24, with losing cases, taxes, borrowing and STRC.">
+<meta name="description" content="Find your freedom year: the first year you could stop working and live on what you own, with bitcoin, tested across 1,000 correlated paths and a 5-branch Quantum Scenario Timeline.">
 <meta name="theme-color" content="#060504">
 <meta name="twitter:card" content="summary">
 <meta name="twitter:creator" content="@bradmillscan">
 {icon}
 <link rel="stylesheet" href="css/sim.css">
-<script type="importmap">
-{{ "imports": {{ "three": "./vendor/three/three.module.js", "three/addons/": "./vendor/three/addons/" }} }}
-</script>
 </head>
 <body>
 <main>
 {section}
 </main>
 <footer class="sim-foot">
-  <p>A fork of <a href="https://github.com/bitcoin-model/bitcoin_model">Bitcoin24</a> by Michael Saylor, Shirish Jajodia and Chaitanya Jain; not affiliated with them or with Strategy. Code: MIT licence, for the files this fork adds. three.js: MIT licence. Typefaces: Cormorant Garamond, Figtree, JetBrains Mono and Playfair Display (SIL Open Font License).</p>
+  <p>A fork of <a href="https://github.com/bitcoin-model/bitcoin_model">Bitcoin24</a> by Michael Saylor, Shirish Jajodia and Chaitanya Jain; not affiliated with them or with Strategy. Code: MIT licence, for the files this fork adds. Typefaces: Cormorant Garamond, Figtree, JetBrains Mono and Playfair Display (SIL Open Font License).</p>
 </footer>
 <script type="module" src="js/ui.js"></script>
 </body>

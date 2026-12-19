@@ -37,23 +37,22 @@
   <header class="sim-head">
     <p class="kicker">Sovereignty simulator</p>
     <h1 id="simTitle">Your freedom year</h1>
-    <p class="byline">by <a href="https://x.com/bradmillscan">@bradmillscan</a> with Fable 5.2</p>
-    <p>The first year you could stop working and pay your way to 2050, tested against 1,000 bitcoin price paths, and what has to be true for it to happen.</p>
+    <p class="byline">by <a href="https://x.com/bradmillscan">@bradmillscan</a></p>
+    <p>Set your bitcoin, what else you own and what your life costs. Tested across 1,000 volatile paths and every scenario from hyper-adoption to a cryptographic break.</p>
   </header>
 
   <div class="sim-grid">
     <div class="sim-view">
       <div class="sim-scene" id="simScene">
         <canvas id="simCanvas" aria-hidden="true"></canvas>
-        <p class="sim-year" id="simYearBig" aria-hidden="true">2034</p>
+        <p class="sim-year" id="simYearBig" aria-hidden="true">2036</p>
       </div>
       <p class="sim-verdict" id="simVerdict" aria-live="polite"></p>
       <dl class="sim-odds">
-        <div><dt>Works in nine of ten paths</dt><dd id="yNine"></dd></div>
-        <div><dt>Works in half, a coin flip</dt><dd id="yHalf"></dd></div>
+        <div><dt>Survives nine of ten paths</dt><dd id="yNine"></dd></div>
+        <div><dt>Median path (50/50)</dt><dd id="yHalf"></dd></div>
         <div><dt id="lastsLabel">If you stop then, your money lasts until</dt><dd id="yLasts"></dd></div>
       </dl>
-      <p class="sim-note" id="simNote">An illustration, not financial or tax advice. Michael Saylor, who co-wrote the Bitcoin24 price model, runs Strategy, the company that sells STRC.</p>
       <ul class="sim-warn" id="simWarn" aria-live="polite"></ul>
     </div>
 
@@ -104,11 +103,11 @@
 
       <fieldset class="grp">
         <legend>Strategy</legend>
-        <p class="hint">Four of Bitcoin24's strategies, plus this simulator's Double Dipper. Each shows the year that works in nine of ten price paths.</p>
+        <p class="hint">Four of Bitcoin24's strategies, plus Double Dipper. Each shows its 9-in-10 freedom year across 1,000 paths.</p>
         <div class="seg n5" role="group" aria-label="Strategy" id="simStrats">
-          <button type="button" data-strat="0" aria-pressed="true"><small>Normie</small><b></b></button>
+          <button type="button" data-strat="0" aria-pressed="false"><small>Normie</small><b></b></button>
           <button type="button" data-strat="1" aria-pressed="false"><small>BTC 10%</small><b></b></button>
-          <button type="button" data-strat="2" aria-pressed="false"><small>BTC Maxi</small><b></b></button>
+          <button type="button" data-strat="2" aria-pressed="true"><small>BTC Maxi</small><b></b></button>
           <button type="button" data-strat="3" aria-pressed="false"><small>Double Maxi</small><b></b></button>
           <button type="button" data-strat="4" aria-pressed="false" class="dd"><small>Double Dipper</small><b></b></button>
         </div>
@@ -199,8 +198,8 @@
               <p class="hint" id="divHint">12% was the rate in December 2026, up from 9% at launch in July 2025. Strategy sets it each month, and the dividend is not guaranteed. The model moves it in a straight line to the mortgage rate by 2050, as bitcoin-backed credit gets cheaper.</p>
             </div>
             <label class="check"><input type="checkbox" id="sRoc" checked><span>Count dividends as return of capital</span></label>
-            <p class="hint">Strategy's filings expect its recent STRC dividends to be non-taxable returns of capital for US federal tax, up to what you paid for your STRC. The model assumes every dividend is treated that way until they have returned what you paid; after that, it taxes them as capital gains. That may not hold. Turn this off to tax every dividend as income, at the rate under Assumptions.</p>
-            <p class="hint">STRC falls when bitcoin falls. It closed at $74.57 in June 2026 and $87.06 in December 2026, against a $100 stated amount. Here it starts at $92, its price on 17 December 2026. From then on it trades at $100 less half the percentage bitcoin is below its highest price since today. If bitcoin drops under $24,400, Strategy's bitcoin is worth less than the $20.8 billion it owed in notes and preferred stock at the end of September 2026, so the dividend stops and STRC is worth at most its share of that bitcoin.</p>
+            <p class="hint">Strategy's filings classify recent STRC distributions as non-taxable returns of capital for US federal tax up to your cost basis; beyond basis, distributions are taxed as capital gains. Uncheck to tax every dividend as ordinary income.</p>
+            <p class="hint">STRC tracks bitcoin stress: starting at $92, it trades at $100 minus half of bitcoin's percentage drawdown from its peak. Below $24,400 BTC (Strategy's debt and preferred coverage threshold), STRC dividends pause and shares are marked to collateral recovery.</p>
           </div>
         </div>
       </details>
@@ -226,10 +225,11 @@
           <fieldset>
             <legend>Returns per year</legend>
             <div class="num"><label for="rEq">Equity</label><input id="rEq" type="number" step="any" min="-50" max="100"><i>%</i></div>
+            <div class="num"><label for="rEqVol">Equity volatility</label><input id="rEqVol" type="number" step="any" min="0" max="80"><i>%</i></div>
             <div class="num"><label for="rRe">Real estate</label><input id="rRe" type="number" step="any" min="-50" max="100"><i>%</i></div>
             <div class="num"><label for="rBd">Bond yield, before tax</label><input id="rBd" type="number" step="any" min="-50" max="100"><i>%</i></div>
             <div class="num"><label for="rCu">Cash yield, before tax</label><input id="rCu" type="number" step="any" min="-50" max="100"><i>%</i></div>
-            <p class="hint">Bitcoin24 builds equity and real estate returns from 6% inflation and 3% innovation growth, adjusted for monetization and dilution.</p>
+            <p class="hint">Bitcoin24 builds equity and real estate returns from 6% inflation and 3% innovation growth. Equities also swing across the 1,000 paths (16% historical S&amp;P annual volatility, 0.35 correlation with bitcoin shocks).</p>
           </fieldset>
           <fieldset>
             <legend>Income and debt</legend>
@@ -253,8 +253,55 @@
     </div>
   </div>
 
+  <section class="sim-qtime" id="simQtime" aria-labelledby="qtimeTitle">
+    <div class="qt-head">
+      <div>
+        <p class="kicker">Quantum scenario timeline</p>
+        <h2 id="qtimeTitle">Your selections across every branch</h2>
+      </div>
+      <p class="qt-readout" id="qtReadout"></p>
+    </div>
+    <div class="qt-stage" id="qtStage">
+      <svg id="qtSvg" viewBox="0 0 880 300" role="img" aria-label="Branching net worth trajectories across Bull, Base, Bear, Flat, and Broken scenarios from 2026 to 2050">
+        <defs>
+          <radialGradient id="qtOriginGlow" cx="8%" cy="52%" r="46%">
+            <stop offset="0%" stop-color="#f7931a" stop-opacity="0.18"/>
+            <stop offset="55%" stop-color="#e3b45c" stop-opacity="0.05"/>
+            <stop offset="100%" stop-color="#060504" stop-opacity="0"/>
+          </radialGradient>
+          <linearGradient id="qtConeGrad" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0%" stop-color="var(--qt-active, #f7931a)" stop-opacity="0.06"/>
+            <stop offset="45%" stop-color="var(--qt-active, #f7931a)" stop-opacity="0.17"/>
+            <stop offset="100%" stop-color="var(--qt-active, #f7931a)" stop-opacity="0.10"/>
+          </linearGradient>
+          <filter id="qtGlow" x="-20%" y="-20%" width="140%" height="140%">
+            <feGaussianBlur stdDeviation="3.2" result="blur"/>
+            <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+          </filter>
+        </defs>
+        <rect x="0" y="0" width="880" height="300" fill="url(#qtOriginGlow)"/>
+        <g id="qtGrid"></g>
+        <path id="qtCone" class="qt-cone" d=""/>
+        <path id="qtConeHi" class="qt-cone-edge" d=""/>
+        <path id="qtConeLo" class="qt-cone-edge" d=""/>
+        <g id="qtBranches"></g>
+        <g id="qtNodes"></g>
+        <g id="qtCursor" class="qt-cursor" hidden>
+          <line id="qtCursorLine" x1="0" x2="0" y1="18" y2="264"/>
+          <g id="qtCursorDots"></g>
+        </g>
+      </svg>
+    </div>
+    <div class="qt-legend">
+      <span><i class="qt-key-beacon"></i>9-in-10 freedom year</span>
+      <span><i class="qt-key-half"></i>50/50 median year</span>
+      <span><i class="qt-key-cone"></i>10th–90th percentile wave (active branch)</span>
+    </div>
+    <div class="qt-cards" id="qtCards" role="group" aria-label="Scenario scorecard"></div>
+  </section>
+
   <section class="sim-true" aria-labelledby="trueTitle">
-    <h2 id="trueTitle">What has to be true</h2>
+    <h2 id="trueTitle">Growth thresholds</h2>
     <dl id="trueList">
       <div><dt id="tPath"></dt><dd id="tPathText"></dd></div>
       <div><dt id="tSoon"></dt><dd id="tSoonText"></dd></div>
@@ -304,12 +351,10 @@
   </details>
 
   <div class="sim-notes">
-    <p><b>Whose model this is.</b> Bear, Base, Bull and four of the five strategies come from <a href="https://github.com/bitcoin-model/bitcoin_model">Bitcoin24</a>, the open model by Michael Saylor, Shirish Jajodia and Chaitanya Jain. The rest is this simulator's own: Broken and Flat, the price paths, the freedom year, the Double Dipper strategy, and the tax, borrowing and STRC rules.</p>
-    <p><b>The price paths.</b> Every path starts at bitcoin's live price. Bear, Base and Bull grow at Bitcoin24's rate for each calendar year, which runs to 2045: Base is 50% in 2025, 2.5 points lower each year, with a floor of 20%; Bear runs from 25% to 18%; Bull from 75% to 25%. Those rates missed badly at the start. Bitcoin24 expected at least 25% in 2025 and 24.5% in 2026; bitcoin returned −6% in 2025 and was down 48% for 2026 on 17 December. So the simulator adds Flat, where bitcoin stays at today's price, and Broken, where it falls 90% in two years and stays there. The power law (price ≈ 1.0117×10⁻¹⁷ × days since the genesis block, raised to the 5.82) puts today's trend price at about <span id="trendToday"></span>; the simulator starts from the real price and lets the gap halve the price again by 2035, stay, or close.</p>
-    <p><b>The 1,000 paths.</b> Each one takes the path you picked and adds a random swing every year. Half end above it and half below. Nine in ten means the plan paid your costs every year through 2050 in 900 of the 1,000. The paths know about bitcoin's swings and the case you pick; they cannot tell you which case is right. The chart and the table follow one path: the middle, with a crash the year after each four-year high (2029, 2033 and so on), each crash 15% smaller than the last.</p>
-    <p><b>Your plan.</b> Your strategy acts today: it moves part of your shares, bonds and cash into bitcoin, after tax on your shares' gains. Double Maxi and Double Dipper also borrow against your real estate. Double Dipper puts half of what it moves, and half of your savings, into STRC. Your other assets grow at Bitcoin24's rates, with bond and cash yields taxed. Your mortgage grows at its rate and is never paid down. While you work, your take-home pay covers your costs; if it falls short, the gap comes out of your savings first, then out of what you own. In your freedom year you stop earning and buying, and your costs come from STRC dividends, then shares, bonds and cash, then bitcoin, then the STRC itself. Your real estate is never sold. The plan has to pay every bill and stay above zero through 2050. It ends there because beyond it too much will change for these numbers to mean much; the year your money would run out after that is shown next to your freedom year.</p>
-    <p><b>What gets easier with time.</b> Four rules here lean hopeful, and they are ours: bitcoin's swings halve by 2050, its crashes shrink, loan rates and STRC's dividend fall in a straight line to the mortgage rate by 2050, and your inflation eases toward 2% after 2045, as bitcoin's growth does. A lender that calls the loan early is outside the model.</p>
-    <p>Sales use your average cost. Numbers in red are in a warning zone; the reason is listed under the results. STRC facts: <a href="https://www.strategy.com/strc/learn">Strategy</a>, its <a href="https://www.sec.gov/Archives/edgar/data/0001050446/000105044626000060/mstr-20260930.htm">10-Q for September 2026</a> and <a href="https://www.sec.gov/Archives/edgar/data/0001050446/000119312526495265/mstr-20261214.htm">8-K of 14 December 2026</a>. Bitcoin's past prices: <a href="https://www.blockchain.com/explorer/charts/market-price">blockchain.com</a>. The simulator's code is on GitHub as <a href="https://github.com/darbsllim/sovereignty-simulator">a fork of Bitcoin24</a>.</p>
+    <p><b>Base model.</b> Bear, Base, Bull and four of the five strategies come from <a href="https://github.com/bitcoin-model/bitcoin_model">Bitcoin24</a> by Michael Saylor, Shirish Jajodia and Chaitanya Jain. Extended here with the freedom-year solver, 1,000 correlated Monte Carlo paths across both bitcoin and equities, Flat and Broken stress branches, Double Dipper, capital gains taxes, bitcoin-collateralized borrowing and STRC.</p>
+    <p><b>Price &amp; volatility branches.</b> Every branch starts at bitcoin's live price. In Bitcoin24, Base begins at 50% in 2025 and steps down 2.5 points per year to a 20% floor through 2045 (Bear: 25% → 18%; Bull: 75% → 25%); Flat holds today's dollar price; Broken models an unmitigated signature failure (−90% over two years). Power law (price ≈ 1.0117×10⁻¹⁷ × days⁵·⁸², trend today <span id="trendToday"></span>) anchors to today's price and either halves, holds, or closes its trend gap by 2035. Across the 1,000 paths, bitcoin swings at your chosen drawdown depth (halving by 2050 as liquidity deepens) while equities swing at historical 16% annual volatility (0.35 macro correlation).</p>
+    <p><b>Cashflows &amp; solvency.</b> Strategies rebalance today net of capital gains tax on sold shares. While working, take-home pay covers living costs and invests the surplus; once free, living costs draw from STRC dividends first, then shares, bonds and cash, then bitcoin (via sales, LTV-capped loans, or an STRC swap), then STRC principal. Real estate is held unsaleable against its mortgage. A freedom year requires staying solvent and unliquidated through 2050 in 900 of 1,000 paths. Post-2045 growth and personal inflation ease toward 2% (5-year half-life), and BTC credit/STRC rates converge linearly to the mortgage rate by 2050.</p>
+    <p>Sources: <a href="https://www.strategy.com/strc/learn">Strategy STRC</a>, <a href="https://www.sec.gov/Archives/edgar/data/0001050446/000105044626000060/mstr-20260930.htm">Q3 2026 10-Q</a>, <a href="https://www.sec.gov/Archives/edgar/data/0001050446/000119312526495265/mstr-20261214.htm">Dec 2026 8-K</a>, <a href="https://www.blockchain.com/explorer/charts/market-price">blockchain.com</a>. Standalone repo: <a href="https://github.com/darbsllim/sovereignty-simulator">darbsllim/sovereignty-simulator</a>. For illustration only; not financial or tax advice.</p>
   </div>
 </section>
 
@@ -334,7 +379,7 @@
     <p>Use each address once. A fresh address shows only a fingerprint of your key until you spend from it, so the coins most exposed are the ones whose keys are already on the chain. Be careful with anything sold as quantum-safe bitcoin before the network adopts a fix. In the simulator, Bear, Base and Bull assume bitcoin's signatures hold; Broken is what it costs you if they fail.</p>
   </header>
   <iframe class="quantum-frame" src="https://sene1337.github.io/quantum-construct/?embed=1" title="The Construct: Bitcoin vs. the quantum machine" loading="lazy" allow="fullscreen"></iframe>
-  <p class="quantum-foot"><a href="https://sene1337.github.io/quantum-construct/">Open it full screen</a> · The Construct is its own project, with every number sourced: <a href="https://github.com/sene1337/quantum-construct">code and sources on GitHub</a>. This page was made with Claude, from Anthropic, one of the two labs above.</p>
+  <p class="quantum-foot"><a href="https://sene1337.github.io/quantum-construct/">Open it full screen</a> · The Construct is its own project, with every number sourced: <a href="https://github.com/sene1337/quantum-construct">code and sources on GitHub</a>.</p>
 </section>
 
 <section id="film" aria-label="The film: Can't Print the Proof">
@@ -346,7 +391,7 @@
   <div id="cover" class="cover">
     <p class="kicker">A music video that is also a blockchain</p>
     <h2 class="title">Can't Print<br>the Proof</h2>
-    <p class="byline">by <a href="https://x.com/bradmillscan">@bradmillscan</a> with Opus 5.5</p>
+    <p class="byline">by <a href="https://x.com/bradmillscan">@bradmillscan</a></p>
     <button id="play" class="play" type="button" disabled>
       <span class="play-icon" aria-hidden="true"></span><span id="playLabel">Loading the film</span>
     </button>

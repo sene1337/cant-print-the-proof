@@ -54,9 +54,9 @@ cast metal on the film's wet mirror; the sooner it comes, the higher the sun.
     work, your pay covers your costs; any gap comes out of your savings, then out of what you own;
   - after 2045, your inflation and bitcoin's yearly growth ease toward 2% (the gap halves every 5 years), so
     neither compounds at its early pace for ever;
-  - two cases where bitcoin loses: Flat (today's price for good) and Broken (down 90% in two years, for good);
-  - every price path starts at bitcoin's live price; without a price the page gives no answer;
-  - 1,000 random price paths around the case you pick, with swings as deep as you set (77% by default);
+  - two downside stress branches: Flat (today's dollar price) and Broken (down 90% over two years);
+  - every branch starts at bitcoin's live market price (with instant offline fallback);
+  - 1,000 correlated random paths across both bitcoin (77% typical max drawdown by default) and equities (16% historical annual volatility, 0.35 correlation), plus an interactive Quantum Scenario Timeline comparing all five branches side by side;
   - capital gains tax on the bitcoin and the shares you sell, including shares a strategy swaps for bitcoin today.
     Pay is take-home pay;
   - borrowing against your bitcoin instead of selling it: interest, a borrowing cap, and the lender's liquidation level;

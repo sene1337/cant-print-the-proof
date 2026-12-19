@@ -373,6 +373,30 @@ console.log('\nMany price paths');
   const broken = trendOf({ model: 'b24', losing: M.LOSING.broken });
   const loser = M.simulate(Q({ i: 2 }), broken, Infinity).rows[10].net, calm = M.simulate(Q({ i: 0 }), broken, Infinity).rows[10].net;
   report(loser < calm, 'In Broken, BTC Maxi ends poorer than Normie', `$${Math.round(loser)} vs $${Math.round(calm)}`);
+
+  // Symmetric equity volatility: Normie is no longer artificially risk-free when swings > 0, while median matches smooth trend
+  const normPure = Q({ i: 0, stack: 0, save: 0 }), normSmooth = M.simulate(normPure, t, Infinity).rows[19].net;
+  const normMed = M.netPercentilesAt(normPure, paths, Infinity, 19);
+  near('Median equity path matches Bitcoin24 smooth equity trend', normMed.p50, normSmooth, 0.02);
+  report(normMed.p10 < normMed.p50 * 0.78 && normMed.p90 > normMed.p50 * 1.22, 'Normie faces realistic equity dispersion across paths',
+    `p10 $${(normMed.p10/1e6).toFixed(2)}M, p50 $${(normMed.p50/1e6).toFixed(2)}M, p90 $${(normMed.p90/1e6).toFixed(2)}M`);
+  const normBrokenPaths = M.randomPaths(broken, 0.77, 400, 2026), normBrokenOdds = M.odds(Q({ i: 0 }), normBrokenPaths, 2049);
+  report(normBrokenOdds.nine > normBrokenOdds.half, 'Normie 9-in-10 year requires sequence-of-returns buffer over median',
+    `half ${normBrokenOdds.half}, nine ${normBrokenOdds.nine}`);
+  const zeroPaths = M.randomPaths(t, 0, 4, 2026);
+  report(zeroPaths.every((q) => !q.eq), 'At 0% swings, equity volatility is also 0%', '');
+
+  // Fast engine parity against full row-by-row simulate()
+  let fastMismatches = 0;
+  for (const i of [0, 1, 2, 3, 4]) for (const path of ['sell', 'borrow', 'strc']) {
+    const pTest = Q({ i, path });
+    for (let k = 0; k < 20; k++) {
+      const sTest = 2026 + (k % 20);
+      const full = M.simulate(pTest, paths[k], sTest, false), lite = M.simulate(pTest, paths[k], sTest, true);
+      if (full.ok !== lite.ok || full.failYear !== lite.failYear) fastMismatches++;
+    }
+  }
+  report(fastMismatches === 0, 'Zero-allocation simFast matches full simulate() across 300 runs', `${fastMismatches} mismatches`);
 }
 
 // ---------- Bitcoin-backed credit gets cheaper as bitcoin matures ----------
